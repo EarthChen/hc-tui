@@ -41,6 +41,10 @@ fn linked_app() -> (App, mpsc::Receiver<testcore::FakeCore>) {
     linked_t.labels.insert("herdr.tab".into(), "tab-b".into());
     publish(&mut app, vec![main_t, linked_t], &[]);
     app.view.core.as_mut().unwrap().id = "core-fake-1".into();
+    // A broken directory config must not block remove — the removal
+    // never uses the worktrees root (herdr-app resolves it for new
+    // only).
+    app.shell.worktree_directory = "not-absolute".into();
     app.focused = Some("t2".into());
     app.refresh_projection();
     (app, rpc_rx)

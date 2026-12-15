@@ -707,7 +707,13 @@ Everything else on the compared surfaces still diffs normally.
   closes on submit while the workspace creation runs through the shared
   store (the reference waits for its server's `WorktreeOpened`); the
   open-checkout match prefers an exact checkout-root fact over
-  herdr-app's deepest-checkout walk; non-Git and linked-source notices
+  herdr-app's deepest-checkout walk; the open list keeps
+  `git worktree list` order (main first, registration order — herdr
+  TUI's behavior; herdr-app's committerdate re-sort and its recency
+  labels are not ported); git runs without the reference TUI's
+  `LC_ALL=C` pin — `machine.exec` carries no environment — so a
+  non-English dirty refusal fails open into the error line instead of
+  force consent (the safe direction); non-Git and linked-source notices
   drop the reference's "Herdr" wording. `Delete worktree checkout...`
   (`remove_worktree`) opens the reference's confirmation on a linked
   worktree only, with herdr-app's safety checks: the prepare step reads

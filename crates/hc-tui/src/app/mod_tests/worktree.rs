@@ -142,6 +142,36 @@ async fn new_worktree_opens_the_create_overlay_with_a_generated_branch() {
 }
 
 #[tokio::test]
+async fn windows_machines_answer_the_home_probe_through_powershell() {
+    let (mut app, rpc_rx) = checkout_app(REPO);
+    let (requests, _recorded) = mpsc::channel(64);
+    // No `sh` on the machine: the fallback probes PowerShell.
+    let answers = git_answers(|argv| {
+        if argv.first().is_some_and(|p| p == "sh") {
+            return Some(ran(1, false, "", ""));
+        }
+        if argv.first().is_some_and(|p| p == "powershell.exe") {
+            return Some(ran(0, false, "C:\\Users\\alice", ""));
+        }
+        None
+    });
+    let serve = serve(rpc_rx, requests, WORKTREE_METHODS, answers);
+    app.on_action(A::NewWorktree, 120);
+    settle(&mut app).await;
+    let Some(WorktreeOverlay::Create(create)) = &app.worktree else {
+        panic!("expected the create overlay");
+    };
+    assert!(
+        create
+            .checkout_path
+            .starts_with("C:/Users/alice/.herdr/worktrees/acme-shop/"),
+        "{}",
+        create.checkout_path
+    );
+    serve.abort();
+}
+
+#[tokio::test]
 async fn create_submit_adds_the_worktree_and_opens_an_unnamed_workspace() {
     let (mut app, rpc_rx) = checkout_app(REPO);
     let (requests, mut recorded) = mpsc::channel(64);

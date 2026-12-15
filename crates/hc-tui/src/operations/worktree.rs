@@ -102,20 +102,32 @@ impl Git<'_> {
 
 /// The machine's home: this client's when the core runs here and the
 /// caller knows it, else probed once (herdr-app `init`, waiting_wire
-/// `home_of`).
+/// `home_of`). Windows machines have no `sh`; fall back to PowerShell
+/// like herdr-app.
 async fn home_of(git: &Git<'_>, known: Option<&str>) -> Result<String, String> {
     if git.machine.is_none()
         && let Some(home) = known.filter(|home| !home.is_empty())
     {
         return Ok(home.to_owned());
     }
-    let argv = ["sh", "-c", "printf %s \"$HOME\""].map(str::to_owned);
-    let ran = git.run(&argv, READ).await?;
-    let home = ran.stdout.trim().to_owned();
-    if !ran.ok() || home.is_empty() {
-        return Err("Could not find the machine's home folder".into());
+    let probes: &[&[&str]] = &[
+        &["sh", "-c", "printf %s \"$HOME\""],
+        &[
+            "powershell.exe",
+            "-NoProfile",
+            "-Command",
+            "[Console]::Write($HOME)",
+        ],
+    ];
+    for probe in probes {
+        let argv: Vec<String> = probe.iter().map(|part| part.to_string()).collect();
+        let ran = git.run(&argv, READ).await?;
+        let home = ran.stdout.trim().to_owned();
+        if ran.ok() && !home.is_empty() {
+            return Ok(home);
+        }
     }
-    Ok(home)
+    Err("Could not find the machine's home folder".into())
 }
 
 /// The configured worktrees root, expanded and validated (herdr-app
@@ -158,8 +170,15 @@ pub(super) async fn prepare(
         return Err("git rev-parse failed".into());
     }
     let facts = worktree::repo_facts(top, common);
-    let home = home_of(&git, known_home).await?;
-    let directory = resolve_directory(directory, &home)?;
+    // Only `New` resolves the directory root (herdr-app): open and
+    // remove never use it and must not fail on a broken directory
+    // config or an unresolvable remote home.
+    let directory = if kind == WorktreeKind::New {
+        let home = home_of(&git, known_home).await?;
+        resolve_directory(directory, &home)?
+    } else {
+        String::new()
+    };
     let mut prep = WorktreePrep {
         kind,
         facts,
