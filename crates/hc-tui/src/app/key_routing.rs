@@ -259,6 +259,10 @@ impl App {
             self.dialog_key(&press);
             return None;
         }
+        if self.worktree.is_some() {
+            self.worktree_key(&press);
+            return None;
+        }
         if self.global_menu.is_some() {
             self.global_menu_key(&press);
             return None;

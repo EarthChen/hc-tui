@@ -10,7 +10,7 @@ const DEFAULT_WORKTREE_PREFIX: &str = "worktree";
 
 /// The reference's generated branch name: `worktree/<adjective>-<noun>-<hex4>`,
 /// stable for a seed (the create overlay seeds it from the clock).
-pub(crate) fn generated_branch_slug(seed: u64) -> String {
+pub fn generated_branch_slug(seed: u64) -> String {
     let adjectives = [
         "brave", "calm", "clear", "green", "lucky", "quiet", "rapid", "silver",
     ];
@@ -27,7 +27,7 @@ pub(crate) fn generated_branch_slug(seed: u64) -> String {
 /// (lowercased), every other run collapsed to one `-`, edges trimmed.
 /// Symbol-only names fall back to the prefix so they never share a folder
 /// with an empty slug.
-pub(crate) fn branch_to_path_slug(branch: &str) -> String {
+pub fn branch_to_path_slug(branch: &str) -> String {
     let mut slug = String::new();
     let mut last_was_dash = false;
     for ch in branch.chars() {
@@ -50,7 +50,7 @@ pub(crate) fn branch_to_path_slug(branch: &str) -> String {
 /// `~` and `~/…` against the machine's home (herdr-app `root`); other
 /// paths pass through. Backslashes normalize to `/` first, so a Windows
 /// home still joins a `~/` setting.
-pub(crate) fn expand_tilde(path: &str, home: &str) -> String {
+pub fn expand_tilde(path: &str, home: &str) -> String {
     let path = path.replace('\\', "/");
     let home = home.replace('\\', "/").trim_end_matches('/').to_owned();
     if path == "~" {
@@ -66,7 +66,7 @@ pub(crate) fn expand_tilde(path: &str, home: &str) -> String {
 /// follows the root's own style — this is a path on the terminal's
 /// machine, not on the machine drawing the dialog (herdr TUI
 /// `checkout_path_preview`).
-pub(crate) fn checkout_path(root: &str, repo: &str, branch: &str) -> String {
+pub fn checkout_path(root: &str, repo: &str, branch: &str) -> String {
     let separator = if !root.starts_with('/') && root.contains('\\') {
         '\\'
     } else {
@@ -82,7 +82,7 @@ pub(crate) fn checkout_path(root: &str, repo: &str, branch: &str) -> String {
 /// One `git worktree list --porcelain` record. `locked` is `Some("")` for
 /// a bare `locked` line, `Some(reason)` for `locked <reason>` (herdr-app).
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct WorktreeEntry {
+pub struct WorktreeEntry {
     pub path: String,
     pub branch: Option<String>,
     pub is_bare: bool,
@@ -95,7 +95,7 @@ pub(crate) struct WorktreeEntry {
 /// starts a record, `branch refs/heads/…` names it, `bare`/`detached`/
 /// `prunable`/`locked` flag it. A trailing block without a blank line
 /// still finishes.
-pub(crate) fn parse_worktree_list(output: &str) -> Vec<WorktreeEntry> {
+pub fn parse_worktree_list(output: &str) -> Vec<WorktreeEntry> {
     let mut entries = Vec::new();
     let mut current: Option<WorktreeEntry> = None;
     for line in output.lines().chain(std::iter::once("")) {
@@ -148,7 +148,7 @@ pub(crate) fn parse_worktree_list(output: &str) -> Vec<WorktreeEntry> {
 /// top, the main checkout path, the display name and whether the folder
 /// is a linked worktree.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct RepoFacts {
+pub struct RepoFacts {
     pub top: String,
     pub main: String,
     pub name: String,
@@ -158,7 +158,7 @@ pub(crate) struct RepoFacts {
 /// Derives the facts from `rev-parse --show-toplevel` and
 /// `--path-format=absolute --git-common-dir` stdout. A bare repo hidden
 /// beside its worktrees (`<project>/.bare`) is named after its project.
-pub(crate) fn repo_facts(top: &str, common: &str) -> RepoFacts {
+pub fn repo_facts(top: &str, common: &str) -> RepoFacts {
     let top = top.trim().trim_end_matches('/').to_owned();
     let common = common.trim().trim_end_matches('/').to_owned();
     let main = common.strip_suffix("/.git").unwrap_or(&common).to_owned();
@@ -184,7 +184,7 @@ fn git(root: &str) -> Vec<String> {
 }
 
 /// The two read-only facts the actions start from (herdr-app `repoOf`).
-pub(crate) fn rev_parse_argv(cwd: &str) -> Vec<String> {
+pub fn rev_parse_argv(cwd: &str) -> Vec<String> {
     let mut argv = git(cwd);
     argv.extend(
         [
@@ -200,7 +200,7 @@ pub(crate) fn rev_parse_argv(cwd: &str) -> Vec<String> {
 
 /// The porcelain list; `core.quotePath=false` keeps non-ASCII paths raw
 /// (herdr-app `remove`).
-pub(crate) fn worktree_list_argv(root: &str) -> Vec<String> {
+pub fn worktree_list_argv(root: &str) -> Vec<String> {
     let mut argv = git(root);
     argv.extend(
         [
@@ -217,7 +217,7 @@ pub(crate) fn worktree_list_argv(root: &str) -> Vec<String> {
 
 /// Whether a local branch exists: exit 0 yes, exit 1 no (herdr
 /// `local_branch_exists`).
-pub(crate) fn show_ref_argv(root: &str, branch: &str) -> Vec<String> {
+pub fn show_ref_argv(root: &str, branch: &str) -> Vec<String> {
     let mut argv = git(root);
     argv.extend(["show-ref", "--verify", "--quiet"].map(str::to_owned));
     argv.push(format!("refs/heads/{branch}"));
@@ -225,14 +225,14 @@ pub(crate) fn show_ref_argv(root: &str, branch: &str) -> Vec<String> {
 }
 
 /// A new branch from `base` (usually `HEAD`), checked out at `path`.
-pub(crate) fn add_new_branch_argv(root: &str, path: &str, branch: &str, base: &str) -> Vec<String> {
+pub fn add_new_branch_argv(root: &str, path: &str, branch: &str, base: &str) -> Vec<String> {
     let mut argv = git(root);
     argv.extend(["worktree", "add", "-b", branch, path, base].map(str::to_owned));
     argv
 }
 
 /// An existing branch checked out at `path`.
-pub(crate) fn add_existing_branch_argv(root: &str, path: &str, branch: &str) -> Vec<String> {
+pub fn add_existing_branch_argv(root: &str, path: &str, branch: &str) -> Vec<String> {
     let mut argv = git(root);
     argv.extend(["worktree", "add", path, branch].map(str::to_owned));
     argv
@@ -240,7 +240,7 @@ pub(crate) fn add_existing_branch_argv(root: &str, path: &str, branch: &str) -> 
 
 /// Removes the checkout at `path`; the branch stays (herdr
 /// `build_worktree_remove_command`).
-pub(crate) fn remove_argv(root: &str, path: &str, force: bool) -> Vec<String> {
+pub fn remove_argv(root: &str, path: &str, force: bool) -> Vec<String> {
     let mut argv = git(root);
     argv.extend(["worktree", "remove"].map(str::to_owned));
     if force {
@@ -252,7 +252,7 @@ pub(crate) fn remove_argv(root: &str, path: &str, force: bool) -> Vec<String> {
 
 /// Dirty check that takes no optional locks and skips the fsmonitor
 /// (herdr-app `remove`/`init`).
-pub(crate) fn status_argv(top: &str) -> Vec<String> {
+pub fn status_argv(top: &str) -> Vec<String> {
     let mut argv = git(top);
     argv.extend(
         [
@@ -270,7 +270,7 @@ pub(crate) fn status_argv(top: &str) -> Vec<String> {
 /// Git's refusal that a forced remove may override: modified/untracked
 /// files, or submodules whose history goes with the checkout (herdr
 /// `is_dirty_worktree_remove_error`, English diagnostics).
-pub(crate) fn is_dirty_remove_error(message: &str) -> bool {
+pub fn is_dirty_remove_error(message: &str) -> bool {
     let lower = message.to_ascii_lowercase();
     (lower.contains("contains modified or untracked files")
         && lower.contains("use --force to delete it"))
@@ -279,7 +279,7 @@ pub(crate) fn is_dirty_remove_error(message: &str) -> bool {
 
 /// Git no longer knows the checkout (herdr
 /// `is_not_working_tree_remove_error`).
-pub(crate) fn is_not_working_tree_error(message: &str) -> bool {
+pub fn is_not_working_tree_error(message: &str) -> bool {
     let lower = message.to_ascii_lowercase();
     lower.contains("is not a working tree") || lower.contains("is not a worktree")
 }

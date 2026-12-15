@@ -49,9 +49,7 @@ pub mod update_state;
 pub(crate) mod waiting;
 mod word_select;
 pub(crate) mod workspace_branch;
-// Wired by the worktree actions (issue #129); the allow goes with them.
-#[allow(dead_code)]
-mod worktree;
+pub mod worktree;
 
 mod mouse_geometry;
 

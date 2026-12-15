@@ -114,6 +114,7 @@ pub(super) async fn run(
         Action::Park { .. } => &["terminal.get", "terminal.label", "terminal.keep"],
         Action::Kill { .. } => &["terminal.get", "terminal.kill"],
         Action::Exec { .. } => &["machine.exec"],
+        Action::WorktreePrepare { .. } | Action::WorktreeAdd { .. } => &["machine.exec"],
         Action::RunPopup { .. } => &["terminal.run"],
         // `terminal.put` exists on every core hc-tui runs on; the pieces
         // path is chosen further in, so a core without `put_chunks`

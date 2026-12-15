@@ -90,7 +90,7 @@ difference.
 | Global state-change ordinal | Optional C3 `activity.records[""].state_ordinal` and `completion_ordinal` are retained with `core_id`, `epoch`, `scope`, `revision` and named records. The maximum present clock orders comparable members of each incoming batch only; display receipts are allocated before watcher coalescing. Changed/new agents allocate from max current cache, unchanged retain, absent prune; foreign counters are never compared. Delayed A10 after A20/B displays A10 > B > A20. No timestamp/turn inference or permanent domain queues. See [chronology](#completion-identity-and-chronology). |
 | Workspace branch | C3 `repository.branch`, displayed only for `state == "ready"`. Pending/stale/unavailable and future states retain their full facts but hide Git presentation; absence means unsupported. Validated against the pinned `.8` fixtures. On a core that does not advertise `repository_facts` (official `hc`), the branch comes from hc-tui's own probe instead, which copies the Herdr app's command and cadence: `git -C <folder> rev-parse --path-format=absolute --show-toplevel --git-common-dir --abbrev-ref HEAD` through `machine.exec` on the terminal's machine, blank when detached or on any failure (see [sidebar](sidebar.md#workspace-branch-without-repository-facts)). The probe never runs where the core's facts apply. |
 | Git ahead/behind counts | Nullable C3 `repository.ahead_behind`, with checked u64-to-usize conversion. Unknown stays absent, distinct from observed `(0,0)`. Promisor configuration, including false/empty values, deliberately suppresses counts. Source policy differences are recorded separately, never passes. Validated against the pinned `.8` fixtures. |
-| Worktree identity and label | Logical C3 identity groups by `(repository.core_id, checkout.repository_key)` and distinguishes `checkout_key`; all keys/paths stay opaque. Ready facts retain names, root, linked and bare flags in neutral checkout metadata. Following the official Herdr app (`herdr-app`, `defaults/mods/sheet-side/spaces.js`), linked Git worktree nesting is derived dynamically from checkout facts (`repository_facts` on fork `hc` for non-bare checkouts, or `git rev-parse --path-format=absolute --show-toplevel --git-common-dir` via `branch_probe` on official `hc`, keyed per endpoint/machine and `common_dir`), without a custom `hc-tui` document membership schema. Tree glyphs, `Collapse`/`Expand` toggles, aggregated status, and branch-derived child labels apply whenever a repository has both a main checkout and at least one linked worktree open; standalone linked worktrees stay flat. Worktree creation/open/removal remain deferred to follow-up PRs. |
+| Worktree identity and label | Logical C3 identity groups by `(repository.core_id, checkout.repository_key)` and distinguishes `checkout_key`; all keys/paths stay opaque. Ready facts retain names, root, linked and bare flags in neutral checkout metadata. Following the official Herdr app (`herdr-app`, `defaults/mods/sheet-side/spaces.js`), linked Git worktree nesting is derived dynamically from checkout facts (`repository_facts` on fork `hc` for non-bare checkouts, or `git rev-parse --path-format=absolute --show-toplevel --git-common-dir` via `branch_probe` on official `hc`, keyed per endpoint/machine and `common_dir`), without a custom `hc-tui` document membership schema. Tree glyphs, `Collapse`/`Expand` toggles, aggregated status, and branch-derived child labels apply whenever a repository has both a main checkout and at least one linked worktree open; standalone linked worktrees stay flat. Worktree creation/open are implemented through `machine.exec` (issue #129); removal remains a follow-up. |
 | Repository-root fallback label | C3 `checkout.repo_root` and `repository.auto_label` replace launch-cwd inference; explicit herdr-app/space/tab membership retains precedence. A plain-directory observation is distinct from an unsupported absent repository object. Validated against the pinned `.8` fixtures. |
 | Workspace/agent tokens | No documented mapping for the source configurable token/context-usage values. Leave token collections empty. Unknown protocol extensions are retained without guessing their meaning. |
 | Agent state labels | No documented equivalent for the source server's state-label collection. Leave it empty; core parent addresses or record sources are not state labels. |
@@ -418,7 +418,7 @@ or title are masked. These are documented core-policy differences, not passes.
 | Settings binding/menu | M4 implements the reference overlay: the five sections (theme, indicators, sound, toast, integrations), live theme preview, `write_edit` saves and the same config-reload path as the reload binding. The Integrations section has no `integration.list`/`integration.install` core methods in hc, so it renders the reference's empty state `no integration targets available` and applying it is inert — the reference renders its built-in target list instead, so that one checkpoint differs by the missing core methods (Known differences). |
 | Mutation actions | M3a includes new tabs, both split axes, close tab/pane and rename tab/pane, with matching dialogs. M4s1 adds the right-click context menu (workspace/tab/pane targets, reference items/geometry/highlight), workspace new/rename/close including the mobile `+ new workspace` row, and machine dialogs (add/connect/rename/remove). The machine menu also carries `New workspace`, so a workspace can be created on any connected machine, including an empty one. Custom commands, notifications, scrollback editing/clear and remaining actions stay in later M4 slices or M5. |
 | Copy mode/selection/clipboard help entries | M5 implements the binding (`keys.copy_mode`, default `prefix+[`), the copy cursor/mode bar/search prompt visuals, motions, search and visual/linewise selection, plus mouse and popup selection through OSC 52. The help overlay lists the same entries as the reference. |
-| Create/open/remove worktree help entries | Listed for source help fidelity; worktree mutation is outside v1. Read-only Git/worktree presentation remains required. |
+| Create/open/remove worktree help entries | Listed for source help fidelity. `new_worktree` (default `prefix+shift+g`) and `open_worktree` act through the reference's overlays and `machine.exec` git (issue #129); `remove_worktree` stays deferred to a follow-up and reports `Unavailable`. Read-only Git/worktree presentation remains required. |
 
 The joint review accepted documented deferral of dead-wire held releases,
 resize acknowledgement ambiguity, remote clock/timezone and currently unused
@@ -686,13 +686,31 @@ Everything else on the compared surfaces still diffs normally.
   `created_ms` before acting, like the reference's rename/close flow.
   Exercised on the fake core only — no parity checkpoint compares these
   rows and no real agent is ever sent to, interrupted or killed in tests.
-- **Worktree context-menu items.** Grouped main-checkout workspaces offer
-  `Collapse`/`Expand` (`ToggleGroup`) to fold or reveal their linked worktree
-  children on both fork and official `hc`. Worktree mutation items
-  (`New worktree`, `Open worktree...`, `Delete worktree checkout...`) remain
-  deferred to follow-up PRs: they appear only on core-reported Git checkouts
-  and report `Unavailable` rather than mutating anything, while probed
-  official-`hc` workspaces omit those deferred stubs.
+- **Worktree actions and context-menu items.** Grouped main-checkout
+  workspaces offer `Collapse`/`Expand` (`ToggleGroup`) to fold or reveal
+  their linked worktree children on both fork and official `hc`. `New
+  worktree` and `Open worktree...` (and their `new_worktree`/`open_worktree`
+  keybinds) act on any Git checkout the core's facts or the branch probe
+  report, following herdr 0.9.5's overlays and herdr-app's git flow
+  (issue #129): the create overlay pre-fills a generated
+  `worktree/<adjective>-<noun>-<hex4>` branch, previews
+  `<worktrees.directory>/<repo>/<branch-slug>`, checks out an existing
+  branch or creates one from `HEAD`, and opens an auto-labeled workspace
+  on the checkout; the open overlay lists `git worktree list --porcelain`
+  checkouts (bare/prunable filtered, `open`/`detached`/`root` status
+  labels, `/` filter, clamped Up/Down) and focuses the workspace already
+  on a checkout or opens a new one. Every git command runs through
+  `machine.exec` with `on` for the workspace's machine — the reference
+  TUI runs git on its own server — and a core that does not offer or
+  denies exec reports an `Unavailable` notice. Replacements: the
+  mutation deadline is 120 s (herdr-app allows 600 s); the open overlay
+  closes on submit while the workspace creation runs through the shared
+  store (the reference waits for its server's `WorktreeOpened`); the
+  open-checkout match prefers an exact checkout-root fact over
+  herdr-app's deepest-checkout walk; non-Git and linked-source notices
+  drop the reference's "Herdr" wording. `Delete worktree checkout...`
+  (`remove_worktree`) remains deferred to a follow-up and reports
+  `Unavailable`.
 - **Workspace rename persistence.** The reference stores workspace labels in
   its own client state; hc-tui persists the rename as an `adoptions` entry in
   the owned `hc-tui` document (`machine`, `space`, `name`, `custom_label`),

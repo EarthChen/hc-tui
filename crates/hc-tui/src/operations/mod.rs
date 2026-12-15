@@ -6,6 +6,7 @@ mod keep;
 mod rebase;
 mod rpc;
 mod rpc_actions;
+mod worktree;
 
 use crate::structure::Document;
 pub use edit::{Change, Edit, tab_key};
@@ -180,6 +181,48 @@ pub enum Action {
         bytes: Vec<u8>,
         pieces: bool,
     },
+    /// Read-only git facts for a worktree overlay (issue #129), on the
+    /// workspace's machine through `machine.exec`. `home` is this
+    /// client's home when the core runs on this machine; `None` probes
+    /// the machine's own home.
+    WorktreePrepare {
+        kind: WorktreeKind,
+        workspace_id: String,
+        machine: Option<String>,
+        folder: String,
+        directory: String,
+        home: Option<String>,
+    },
+    /// `git worktree add`: an existing branch is checked out, a new one
+    /// starts from `HEAD`. The caller opens the workspace on success.
+    WorktreeAdd {
+        machine: Option<String>,
+        repo_root: String,
+        path: String,
+        branch: String,
+    },
+}
+
+/// Which worktree overlay a prepare step feeds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WorktreeKind {
+    New,
+    Open,
+    Remove,
+}
+
+/// The facts a worktree overlay opens with. `entries` carries the
+/// porcelain list for `Open`; `dirty`/`locked`/`unpushed` the remove
+/// safety checks (herdr-app `defaults/mods/worktree/main.js`).
+pub struct WorktreePrep {
+    pub kind: WorktreeKind,
+    pub facts: crate::worktree::RepoFacts,
+    /// The configured worktrees root, tilde-expanded on the machine.
+    pub directory: String,
+    pub entries: Vec<crate::worktree::WorktreeEntry>,
+    pub dirty: bool,
+    pub locked: Option<String>,
+    pub unpushed: Vec<String>,
 }
 
 /// What a store request produced. `Written` carries the confirmed layout
@@ -199,6 +242,19 @@ pub enum Outcome {
     /// an immediate `machine.list` refresh when still viewing the same core.
     MachineConnected {
         core: String,
+    },
+    /// Worktree prepare facts landed; `core` fences a reconnect like
+    /// `Written`.
+    WorktreePrepared {
+        core: String,
+        workspace_id: String,
+        prep: Box<WorktreePrep>,
+    },
+    /// The checkout exists; the caller opens a workspace on `path`.
+    WorktreeAdded {
+        core: String,
+        path: String,
+        machine: Option<String>,
     },
 }
 
@@ -243,10 +299,15 @@ pub struct Store {
 /// The per-action deadline: `PutImage` pushes up to ~11 MB of base64
 /// through the link, so it borrows the protocol call-timeout scale
 /// (hc-proto's `CALL_TIMEOUT` = 120 s) instead of the interactive
-/// default.
+/// default. `WorktreeAdd` checks out a whole tree on the machine.
+/// ceiling: the store runs one action at a time, so a slow checkout
+/// queues other actions behind it; the upgrade path is a dedicated
+/// worktree lane like the branch probe's.
 fn action_deadline(action: &Action) -> std::time::Duration {
     match action {
         Action::PutImage { .. } => std::time::Duration::from_secs(120),
+        Action::WorktreeAdd { .. } => std::time::Duration::from_secs(130),
+        Action::WorktreePrepare { .. } => std::time::Duration::from_secs(30),
         _ => std::time::Duration::from_secs(15),
     }
 }

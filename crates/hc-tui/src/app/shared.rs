@@ -70,6 +70,22 @@ impl App {
             {
                 self.watcher.refresh_machines();
             }
+            Some(Ok(Outcome::WorktreePrepared {
+                core,
+                workspace_id,
+                prep,
+            })) => {
+                self.worktree_pending = None;
+                self.on_worktree_prepared(&core, &workspace_id, *prep);
+            }
+            Some(Ok(Outcome::WorktreeAdded {
+                core,
+                path,
+                machine,
+            })) => {
+                self.worktree_pending = None;
+                self.on_worktree_added(&core, &path, machine);
+            }
             Some(Ok(Outcome::Written(written)))
                 if self
                     .view
@@ -108,7 +124,13 @@ impl App {
                 self.popup_pending = None;
                 // A login still waiting for that terminal will not get it.
                 self.machine_login.take_if(|login| !login.started());
-                self.show_notice("Action failed", &error);
+                if self.worktree_pending.is_some() {
+                    // A worktree step's error lands in its overlay, or in
+                    // an Unavailable notice while no overlay is open.
+                    self.on_worktree_error(&error);
+                } else {
+                    self.show_notice("Action failed", &error);
+                }
             }
             None => {
                 self.operations = None;

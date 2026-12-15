@@ -80,6 +80,7 @@ mod word_selection;
 mod worker_popup;
 mod worker_popup_mouse;
 mod worker_popup_titlebar;
+mod worktree;
 
 pub use input::UiEvent;
 pub use pane::{OpenAttach, PaneEv, Role, Spec};
@@ -196,6 +197,14 @@ pub struct App {
     last_focus: Option<String>,
     dialog: Option<dialogs::Dialog>,
     dialog_hits: crate::chrome::dialogs::DialogRender,
+    /// The worktree overlay (issue #129) — the reference's
+    /// `ClientShellOverlay::WorktreeCreate`/`WorktreeOpen`.
+    worktree: Option<crate::chrome::worktree::WorktreeOverlay>,
+    /// Last frame's worktree hit rectangles.
+    worktree_hits: crate::chrome::worktree_render::WorktreeRender,
+    /// The worktree step in flight — routes a store error to the overlay
+    /// or an Unavailable notice.
+    worktree_pending: Option<worktree::WorktreePending>,
     /// Open right-click context menu (`ClientShellOverlay::ContextMenu`).
     menu: Option<crate::chrome::menu::ContextMenu>,
     /// The sidebar footer's `menu` launcher popup — the reference's
