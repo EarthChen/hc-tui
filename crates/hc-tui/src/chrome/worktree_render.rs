@@ -38,6 +38,15 @@ pub(crate) fn render_worktree_overlay_with_shadow(
     }
 }
 
+/// `put_text` on the popup's inner row `dy`; a row below the inner area
+/// (a terminal shorter than the content) is skipped instead of painting
+/// over the border or the host behind it.
+pub(super) fn put_inner(buf: &mut Buffer, i: Rect, dy: u16, text: &str, style: Style) {
+    if dy < i.height {
+        put_text(buf, i.x, i.y + dy, i.width, text, style);
+    }
+}
+
 fn render_create(
     buf: &mut Buffer,
     create: &WorktreeCreate,
@@ -60,43 +69,38 @@ fn render_create(
     let bg = overlay_bg(p);
     let field_bg = p.elevation().raised_on_overlay;
     let base = Style::default().bg(bg);
-    put_text(
+    put_inner(
         buf,
-        i.x,
-        i.y,
-        i.width,
+        i,
+        0,
         "new worktree",
         base.fg(p.text).add_modifier(Modifier::BOLD),
     );
-    put_text(buf, i.x, i.y + 2, i.width, " branch", base.fg(p.overlay0));
+    put_inner(buf, i, 2, " branch", base.fg(p.overlay0));
     let input = Rect::new(i.x, i.y + 3, i.width, 1);
-    buf.set_style(input, Style::default().fg(p.text).bg(field_bg));
-    let cursor = text_editor::render(
+    let cursor = if i.height > 3 {
+        buf.set_style(input, Style::default().fg(p.text).bg(field_bg));
+        text_editor::render(
+            buf,
+            Rect::new(input.x + 1, input.y, input.width.saturating_sub(1), 1),
+            &create.branch,
+            Style::default().fg(p.text).bg(field_bg),
+        )
+    } else {
+        None
+    };
+    put_inner(buf, i, 5, " checkout", base.fg(p.overlay0));
+    put_inner(
         buf,
-        Rect::new(input.x + 1, input.y, input.width.saturating_sub(1), 1),
-        &create.branch,
-        Style::default().fg(p.text).bg(field_bg),
-    );
-    put_text(buf, i.x, i.y + 5, i.width, " checkout", base.fg(p.overlay0));
-    put_text(
-        buf,
-        i.x,
-        i.y + 6,
-        i.width,
+        i,
+        6,
         &format!(" {}", create.checkout_path),
         base.fg(p.subtext0),
     );
     if create.creating {
-        put_text(buf, i.x, i.y + 8, i.width, " creating…", base.fg(p.accent));
+        put_inner(buf, i, 8, " creating…", base.fg(p.accent));
     } else if let Some(error) = create.error.as_deref() {
-        put_text(
-            buf,
-            i.x,
-            i.y + 8,
-            i.width,
-            &format!(" {error}"),
-            base.fg(p.red),
-        );
+        put_inner(buf, i, 8, &format!(" {error}"), base.fg(p.red));
     }
     let buttons = row(i, &[20, 12], 2, 9);
     let [primary, cancel] = buttons.as_slice() else {
@@ -150,11 +154,10 @@ fn render_open(
     let i = geom.inner;
     let bg = overlay_bg(p);
     let base = Style::default().bg(bg);
-    put_text(
+    put_inner(
         buf,
-        i.x,
-        i.y,
-        i.width,
+        i,
+        0,
         "open worktree",
         base.fg(p.text).add_modifier(Modifier::BOLD),
     );
@@ -167,24 +170,28 @@ fn render_open(
     } else {
         " / filter worktrees".to_owned()
     };
-    put_text(
-        buf,
-        search.x,
-        search.y,
-        search.width,
-        &prompt,
-        base.fg(if open.search_focused {
-            p.text
-        } else {
-            p.overlay0
-        }),
-    );
+    // The search row is inner row 1: a terminal one row tall has none.
+    let show_search = i.height > 1;
+    if show_search {
+        put_text(
+            buf,
+            search.x,
+            search.y,
+            search.width,
+            &prompt,
+            base.fg(if open.search_focused {
+                p.text
+            } else {
+                p.overlay0
+            }),
+        );
+    }
     let count = if filtered.len() == open.entries.len() {
         format!("{} checkouts", open.entries.len())
     } else {
         format!("{}/{} checkouts", filtered.len(), open.entries.len())
     };
-    let cursor = if open.search_focused {
+    let cursor = if open.search_focused && show_search {
         text_editor::render(
             buf,
             Rect::new(
@@ -199,17 +206,19 @@ fn render_open(
     } else {
         None
     };
-    put_right_text(buf, search, search.y, &count, base.fg(p.overlay0));
-    put_text(
+    if show_search {
+        put_right_text(buf, search, search.y, &count, base.fg(p.overlay0));
+    }
+    put_inner(
         buf,
-        i.x,
-        i.y + 2,
-        i.width,
+        i,
+        2,
         &"─".repeat(i.width as usize),
         base.fg(p.surface1),
     );
     let body = Rect::new(i.x, i.y + 3, i.width, i.height.saturating_sub(6));
-    let visible_count = (body.height / 2).max(1) as usize;
+    // Rows need two inner lines; a shorter body shows none.
+    let visible_count = (body.height / 2) as usize;
     let selected_position = filtered
         .iter()
         .position(|index| *index == open.selected)
@@ -256,7 +265,7 @@ fn render_open(
             if selected { style } else { base.fg(p.overlay0) },
         );
     }
-    if filtered.is_empty() {
+    if filtered.is_empty() && body.height > 0 {
         put_text(
             buf,
             body.x,
@@ -266,24 +275,14 @@ fn render_open(
             base.fg(p.overlay0),
         );
     }
-    if open.opening {
-        put_text(
-            buf,
-            i.x,
-            i.bottom() - 3,
-            i.width,
-            " opening…",
-            base.fg(p.accent),
-        );
-    } else if let Some(error) = open.error.as_deref() {
-        put_text(
-            buf,
-            i.x,
-            i.bottom() - 3,
-            i.width,
-            &format!(" {error}"),
-            base.fg(p.red),
-        );
+    // The status line sits two rows above the buttons, below the body.
+    if i.height >= 6 {
+        let status_row = i.height - 3;
+        if open.opening {
+            put_inner(buf, i, status_row, " opening…", base.fg(p.accent));
+        } else if let Some(error) = open.error.as_deref() {
+            put_inner(buf, i, status_row, &format!(" {error}"), base.fg(p.red));
+        }
     }
     let buttons = row(i, &[10, 12], 2, i.height.saturating_sub(1));
     let [primary, cancel] = buttons.as_slice() else {

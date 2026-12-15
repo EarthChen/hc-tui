@@ -7,9 +7,9 @@
 use super::dialogs::{button, contrast, row};
 use super::palette::Palette;
 use super::popup_frame::{PopupChrome, open_centered, overlay_bg};
-use super::render::{display_width, put_text};
+use super::render::display_width;
 use super::worktree::WorktreeRemove;
-use super::worktree_render::WorktreeRender;
+use super::worktree_render::{WorktreeRender, put_inner};
 use ratatui::buffer::Buffer;
 use ratatui::style::{Modifier, Style};
 
@@ -42,44 +42,33 @@ pub(super) fn render_remove(
     let i = geom.inner;
     let bg = overlay_bg(p);
     let base = Style::default().bg(bg);
-    put_text(
+    put_inner(
         buf,
-        i.x,
-        i.y,
-        i.width,
+        i,
+        0,
         " delete worktree checkout?",
         base.fg(p.red).add_modifier(Modifier::BOLD),
     );
-    put_text(
+    put_inner(
         buf,
-        i.x,
-        i.y + 1,
-        i.width,
+        i,
+        1,
         " This removes the checkout folder:",
         base.fg(p.text),
     );
-    put_text(
+    put_inner(buf, i, 2, &format!(" {}", remove.path), base.fg(p.subtext0));
+    put_inner(
         buf,
-        i.x,
-        i.y + 2,
-        i.width,
-        &format!(" {}", remove.path),
-        base.fg(p.subtext0),
-    );
-    put_text(
-        buf,
-        i.x,
-        i.y + 3,
-        i.width,
+        i,
+        3,
         " The branch is not deleted. The workspace will close.",
         base.fg(p.text),
     );
     for (offset, warning) in warnings.iter().enumerate() {
-        put_text(
+        put_inner(
             buf,
-            i.x,
-            i.y + 4 + offset as u16,
-            i.width,
+            i,
+            4 + offset as u16,
             &format!(" {warning}"),
             base.fg(p.red),
         );
@@ -98,7 +87,7 @@ pub(super) fn render_remove(
             })
     };
     if let Some((text, color)) = status {
-        put_text(buf, i.x, i.y + 5 + w, i.width, &text, base.fg(color));
+        put_inner(buf, i, 5 + w, &text, base.fg(color));
     }
     let buttons = row(i, &[18, 12], 2, 7 + w);
     let [primary, cancel] = buttons.as_slice() else {
@@ -156,11 +145,15 @@ fn wrap_lines(text: &str, width: usize) -> Vec<String> {
                 continue;
             }
             // One overlong word: split it at the width.
-            let mut end = word.len();
-            while end > 0 && display_width(&word[..end]) > width as u16 {
-                end -= 1;
-            }
-            let end = end.max(1);
+            // Cut on char boundaries; always take at least one char so a
+            // wide glyph never loops forever.
+            let end = word
+                .char_indices()
+                .map(|(start, c)| start + c.len_utf8())
+                .take_while(|&end| display_width(&word[..end]) <= width as u16)
+                .last()
+                .or_else(|| word.chars().next().map(char::len_utf8))
+                .unwrap_or(0);
             lines.push(word[..end].to_owned());
             word = &word[end..];
             if word.is_empty() {
