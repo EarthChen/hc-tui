@@ -114,7 +114,11 @@ impl App {
             .chain(self.copy_feedback_deadline)
             .chain(self.waiting_due)
             .chain(self.branch.due)
-            .chain(self.worktree_remove_wait.as_ref().map(|wait| wait.deadline))
+            .chain(
+                self.worktree_remove_wait
+                    .as_ref()
+                    .and_then(|wait| wait.deadline),
+            )
             .chain(self.image_read.as_ref().map(|read| read.deadline))
             .chain(self.install_tick_deadline())
             .min()

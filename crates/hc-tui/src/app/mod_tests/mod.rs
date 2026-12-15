@@ -88,6 +88,8 @@ mod workspace_rename_dialog;
 mod worktree;
 mod worktree_modal;
 mod worktree_remove;
+mod worktree_remove_fixture;
+mod worktree_remove_guard;
 
 use super::*;
 use ratatui::backend::TestBackend;

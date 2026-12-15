@@ -23,6 +23,12 @@ impl App {
             return;
         }
         if combo.code == KeyCode::Enter {
+            // A held Enter would walk through the confirmation and its
+            // escalation on its own: the removal wants a fresh press.
+            let removing = matches!(self.worktree, Some(WorktreeOverlay::Remove(_)));
+            if removing && key.input.action == hc_vt::Action::Repeat {
+                return;
+            }
             self.submit_worktree_overlay();
             return;
         }

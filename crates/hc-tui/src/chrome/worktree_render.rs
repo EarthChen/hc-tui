@@ -23,6 +23,10 @@ pub(crate) struct WorktreeRender {
     pub search: Rect,
     pub rows: Vec<(Rect, usize)>,
     pub cursor: Option<super::help::CursorState>,
+    /// The remove confirmation drew its whole content last frame: the
+    /// checkout path, every warning and the buttons. Enter does not
+    /// confirm a deletion the user could not read.
+    pub confirm_visible: bool,
 }
 
 pub(crate) fn render_worktree_overlay_with_shadow(
@@ -312,6 +316,7 @@ fn render_open(
         search,
         rows,
         cursor: cursor.filter(|_| !open.opening),
+        ..Default::default()
     })
 }
 

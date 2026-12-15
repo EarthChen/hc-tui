@@ -159,8 +159,14 @@ pub struct RepoFacts {
 /// `--path-format=absolute --git-common-dir` stdout. A bare repo hidden
 /// beside its worktrees (`<project>/.bare`) is named after its project.
 pub fn repo_facts(top: &str, common: &str) -> RepoFacts {
-    let top = top.trim().trim_end_matches('/').to_owned();
-    let common = common.trim().trim_end_matches('/').to_owned();
+    // Only git's line ending goes: a trailing space is part of a folder
+    // name, and `feat ` must not collide with `feat`.
+    let strip = |path: &str| {
+        path.trim_end_matches(['\r', '\n'])
+            .trim_end_matches('/')
+            .to_owned()
+    };
+    let (top, common) = (strip(top), strip(common));
     let main = common.strip_suffix("/.git").unwrap_or(&common).to_owned();
     let base = |path: &str| path.rsplit('/').next().unwrap_or(path).to_owned();
     let name = if base(&main) == ".bare" {
@@ -227,14 +233,14 @@ pub fn show_ref_argv(root: &str, branch: &str) -> Vec<String> {
 /// A new branch from `base` (usually `HEAD`), checked out at `path`.
 pub fn add_new_branch_argv(root: &str, path: &str, branch: &str, base: &str) -> Vec<String> {
     let mut argv = git(root);
-    argv.extend(["worktree", "add", "-b", branch, path, base].map(str::to_owned));
+    argv.extend(["worktree", "add", "-b", branch, "--", path, base].map(str::to_owned));
     argv
 }
 
 /// An existing branch checked out at `path`.
 pub fn add_existing_branch_argv(root: &str, path: &str, branch: &str) -> Vec<String> {
     let mut argv = git(root);
-    argv.extend(["worktree", "add", path, branch].map(str::to_owned));
+    argv.extend(["worktree", "add", "--", path, branch].map(str::to_owned));
     argv
 }
 
@@ -251,7 +257,10 @@ pub fn remove_argv(root: &str, path: &str, force: bool) -> Vec<String> {
 }
 
 /// Dirty check that takes no optional locks and skips the fsmonitor
-/// (herdr-app `remove`/`init`).
+/// (herdr-app `remove`/`init`). The flags override the repo's own
+/// config: `status.showUntrackedFiles=no` would hide untracked files
+/// that `git worktree remove --force` deletes, and a submodule setting
+/// of `ignore=all` would hide a dirty submodule.
 pub fn status_argv(top: &str) -> Vec<String> {
     let mut argv = git(top);
     argv.extend(
@@ -261,6 +270,8 @@ pub fn status_argv(top: &str) -> Vec<String> {
             "core.fsmonitor=false",
             "status",
             "--porcelain",
+            "--untracked-files=normal",
+            "--ignore-submodules=none",
         ]
         .map(str::to_owned),
     );
@@ -284,6 +295,36 @@ pub fn is_not_working_tree_error(message: &str) -> bool {
     lower.contains("is not a working tree") || lower.contains("is not a worktree")
 }
 
+/// A branch name the add command can take: not empty, no leading `-`
+/// (git would read it as an option), no whitespace or control
+/// characters. Git's own ref rules still apply on top.
+pub fn validate_branch(branch: &str) -> Result<(), String> {
+    if branch.is_empty() {
+        return Err("branch is required".into());
+    }
+    if branch.starts_with('-') {
+        return Err("branch names cannot start with '-'".into());
+    }
+    if branch.chars().any(|c| c.is_whitespace() || c.is_control()) {
+        return Err("branch names cannot contain spaces or control characters".into());
+    }
+    Ok(())
+}
+
+/// The registered checkout at `path`: an exact match that git still
+/// tracks (neither bare nor prunable). The remove flow refuses any
+/// other outcome before it closes a terminal.
+pub fn registered_checkout(output: &str, path: &str) -> Result<WorktreeEntry, String> {
+    let entry = parse_worktree_list(output)
+        .into_iter()
+        .find(|entry| entry.path == path)
+        .ok_or_else(|| "Git does not list this checkout as a worktree.".to_owned())?;
+    if entry.is_bare || entry.is_prunable {
+        return Err("Git no longer tracks this checkout; run `git worktree prune`.".into());
+    }
+    Ok(entry)
+}
+
 /// The locked refusal line for a porcelain `locked` record (empty when
 /// git gave no reason), shared by the remove worker and the overlay.
 pub fn locked_message(reason: &str) -> String {
@@ -297,3 +338,7 @@ pub fn locked_message(reason: &str) -> String {
 #[cfg(test)]
 #[path = "worktree_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "worktree_git_tests.rs"]
+mod git_tests;

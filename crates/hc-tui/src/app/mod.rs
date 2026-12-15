@@ -206,7 +206,13 @@ pub struct App {
     worktree_hits: crate::chrome::worktree_render::WorktreeRender,
     /// The worktree step in flight — routes a store error to the overlay
     /// or an Unavailable notice.
-    worktree_pending: Option<worktree::WorktreePending>,
+    worktree_pending: Option<worktree::WorktreeStep>,
+    /// The core and endpoint the running worktree action started on.
+    worktree_origin: Option<worktree::WorktreeOrigin>,
+    /// Store requests submitted / answered, in order: ties a result to
+    /// the request that produced it.
+    actions_submitted: u64,
+    actions_completed: u64,
     /// The remove action's close-and-wait state between the confirm and
     /// the git removal.
     worktree_remove_wait: Option<worktree_remove::RemoveWait>,

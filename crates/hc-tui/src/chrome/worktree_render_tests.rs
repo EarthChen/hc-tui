@@ -51,6 +51,7 @@ fn remove() -> WorktreeOverlay {
         path: "/home/user/.herdr/worktrees/acme/feat-x".into(),
         dirty: true,
         unpushed: vec!["sub".into()],
+        submodules: 0,
         locked: None,
         force_confirmation: true,
         error: Some("It changed since this opened.".into()),
@@ -97,13 +98,13 @@ fn screen(buf: &Buffer) -> String {
 }
 
 #[test]
-fn a_short_terminal_clips_rows_it_cannot_fit_and_keeps_the_buttons() {
+fn a_short_terminal_clips_rows_and_never_offers_a_delete_it_cannot_show() {
     let palette = Palette::catppuccin();
     for overlay in [create(), open(), remove()] {
         for height in 4..=12 {
             let mut buf = Buffer::empty(Rect::new(0, 0, 100, height));
             let render = render_worktree_overlay_with_shadow(&mut buf, &overlay, &palette, false);
-            assert!(render.is_some());
+            let render = render.expect("renders");
             let screen = screen(&buf);
             let rows: Vec<&str> = screen.lines().collect();
             let top = rows
@@ -114,7 +115,18 @@ fn a_short_terminal_clips_rows_it_cannot_fit_and_keeps_the_buttons() {
                 .iter()
                 .rposition(|r| r.contains('╰'))
                 .expect("frame bottom");
-            assert!(screen.contains("esc cancel"), "{screen}");
+            // The delete button shows only with the whole confirmation
+            // (path, warnings, buttons) on screen.
+            if let WorktreeOverlay::Remove(_) = overlay {
+                assert_eq!(
+                    render.confirm_visible,
+                    screen.contains("delete anyway"),
+                    "height {height}:\n{screen}"
+                );
+            }
+            if render.confirm_visible || !matches!(overlay, WorktreeOverlay::Remove(_)) {
+                assert!(screen.contains("esc cancel"), "{screen}");
+            }
             // The host behind the popup was blank: text outside the
             // frame's rows leaked from an unclipped inner row.
             // Neither border row carries text from an unclipped inner row.
@@ -131,4 +143,50 @@ fn a_short_terminal_clips_rows_it_cannot_fit_and_keeps_the_buttons() {
             }
         }
     }
+}
+
+fn rows_of(buf: &Buffer) -> Vec<String> {
+    screen(buf).lines().map(str::to_owned).collect()
+}
+
+/// The checkout path and warnings wrap to the popup's real width, so on
+/// a narrow terminal every piece of them is still on screen.
+#[test]
+fn the_path_and_warnings_wrap_to_a_narrow_terminal() {
+    let palette = Palette::catppuccin();
+    let mut overlay = remove();
+    if let WorktreeOverlay::Remove(remove) = &mut overlay {
+        remove.path = "/home/user/.herdr/worktrees/acme-shop/feature-branch-x".into();
+        remove.unpushed = vec!["vendor-lib".into()];
+    }
+    let mut buf = Buffer::empty(Rect::new(0, 0, 40, 30));
+    let render =
+        render_worktree_overlay_with_shadow(&mut buf, &overlay, &palette, false).expect("renders");
+    assert!(render.confirm_visible, "{}", screen(&buf));
+    let flat: String = rows_of(&buf)
+        .iter()
+        .map(|row| row.trim_matches(|c: char| c.is_whitespace() || "│╭╮╰╯─".contains(c)))
+        .collect();
+    assert!(
+        flat.contains("/home/user/.herdr/worktrees/acme-shop/feature-branch-x"),
+        "the whole path shows:\n{}",
+        screen(&buf)
+    );
+    assert!(flat.contains("vendor-lib"), "{}", screen(&buf));
+    assert!(flat.contains("be lost."), "{}", screen(&buf));
+    assert!(flat.contains("workspace will close."), "{}", screen(&buf));
+}
+
+#[test]
+fn a_submodule_checkout_names_the_forced_removal() {
+    let palette = Palette::catppuccin();
+    let mut overlay = remove();
+    if let WorktreeOverlay::Remove(remove) = &mut overlay {
+        remove.dirty = false;
+        remove.unpushed = Vec::new();
+        remove.submodules = 2;
+    }
+    let mut buf = Buffer::empty(Rect::new(0, 0, 100, 30));
+    render_worktree_overlay_with_shadow(&mut buf, &overlay, &palette, false);
+    assert!(screen(&buf).contains("2 submodules"), "{}", screen(&buf));
 }

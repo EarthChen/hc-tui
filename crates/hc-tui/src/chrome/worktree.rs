@@ -131,6 +131,9 @@ pub(crate) struct WorktreeRemove {
     pub path: String,
     pub dirty: bool,
     pub unpushed: Vec<String>,
+    /// Initialized submodules: git forces their removal, so the overlay
+    /// names it even when nothing else is at risk.
+    pub submodules: usize,
     pub locked: Option<String>,
     pub force_confirmation: bool,
     pub error: Option<String>,
@@ -150,7 +153,23 @@ impl WorktreeRemove {
                 self.unpushed.join(", ")
             ));
         }
+        if self.submodules > 0 {
+            out.push(format!(
+                "It has {} submodule{}: they are removed with the checkout, forced.",
+                self.submodules,
+                if self.submodules == 1 { "" } else { "s" }
+            ));
+        }
         out
+    }
+
+    /// What this confirmation showed, for the re-checks to compare.
+    pub(crate) fn consent(&self) -> crate::operations::RemoveConsent {
+        crate::operations::RemoveConsent {
+            dirty: self.dirty,
+            unpushed: self.unpushed.clone(),
+            submodules: self.submodules,
+        }
     }
 
     pub(crate) fn locked_message(&self) -> Option<String> {

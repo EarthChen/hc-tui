@@ -209,21 +209,30 @@ pub enum Action {
         machine: Option<String>,
         repo_root: String,
         path: String,
-        dirty_at_open: bool,
-        unpushed_at_open: Vec<String>,
+        consent: RemoveConsent,
     },
     /// `git worktree remove` after the space's terminals exited: the
     /// herdr-app safety re-checks (status, submodules, lock) run first,
-    /// then the removal keeps the branch. `dirty_at_open`/
-    /// `unpushed_at_open` are the consent the overlay showed.
+    /// then the removal keeps the branch. `consent` is what the overlay
+    /// showed.
     WorktreeRemove {
         machine: Option<String>,
         repo_root: String,
         path: String,
         force: bool,
-        dirty_at_open: bool,
-        unpushed_at_open: Vec<String>,
+        consent: RemoveConsent,
     },
+}
+
+/// What the remove confirmation showed. A re-check that finds more risk
+/// than this asks for consent again instead of removing.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct RemoveConsent {
+    pub dirty: bool,
+    pub unpushed: Vec<String>,
+    /// How many initialized submodules the checkout had; git forces
+    /// their removal.
+    pub submodules: usize,
 }
 
 /// Which worktree overlay a prepare step feeds.
@@ -246,6 +255,8 @@ pub struct WorktreePrep {
     pub dirty: bool,
     pub locked: Option<String>,
     pub unpushed: Vec<String>,
+    /// Initialized submodules; git forces their removal.
+    pub submodules: usize,
 }
 
 /// What a store request produced. `Written` carries the confirmed layout
@@ -294,6 +305,7 @@ pub enum Outcome {
         core: String,
         dirty: bool,
         unpushed: Vec<String>,
+        submodules: usize,
     },
 }
 

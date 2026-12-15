@@ -185,38 +185,15 @@ pub(super) async fn run_action(client: &Client, action: Action) -> Result<Outcom
             machine,
             repo_root,
             path,
-            dirty_at_open,
-            unpushed_at_open,
-        } => {
-            super::worktree::check_remove(
-                client,
-                &machine,
-                &repo_root,
-                &path,
-                dirty_at_open,
-                &unpushed_at_open,
-            )
-            .await
-        }
+            consent,
+        } => super::worktree::check_remove(client, &machine, &repo_root, &path, &consent).await,
         Action::WorktreeRemove {
             machine,
             repo_root,
             path,
             force,
-            dirty_at_open,
-            unpushed_at_open,
-        } => {
-            super::worktree::remove(
-                client,
-                &machine,
-                &repo_root,
-                &path,
-                force,
-                dirty_at_open,
-                &unpushed_at_open,
-            )
-            .await
-        }
+            consent,
+        } => super::worktree::remove(client, &machine, &repo_root, &path, force, &consent).await,
         Action::RunPopup { params } => {
             // `terminal.run` outcome is never replayed: like Create, a
             // transport failure leaves an unknown number of children.

@@ -728,6 +728,21 @@ Everything else on the compared surfaces still diffs normally.
   (the reference: "The Herdr workspace will close."), long warnings
   wrap to the popup width, and the reference's leftover-unregistered-
   checkout recovery after a forced remove is not ported.
+  Stricter than the reference (review of #137): the dirty check forces
+  `--untracked-files=normal --ignore-submodules=none`, so a repo that
+  hides untracked files or submodule edits in its own config cannot make
+  `--force` delete them unseen; the confirmation names initialized
+  submodules because git forces their removal. The remove prepare
+  refuses a folder that resolves to the main checkout, and the re-check
+  requires an exact, tracked (non-bare, non-prunable) `git worktree list`
+  entry before any terminal closes. Submodule checks fail closed on
+  timeouts, truncated output and unexpected git exits, and the walk is
+  bounded (256 modules, depth 8). The action is bound to the core and
+  endpoint it started on: a core change cancels it. A wait that times
+  out disarms its deadline and removes nothing until the user presses
+  Enter; a held Enter (key repeat) never confirms, and the delete button
+  is absent when the terminal cannot show the path, the warnings and the
+  buttons in full.
 - **Workspace rename persistence.** The reference stores workspace labels in
   its own client state; hc-tui persists the rename as an `adoptions` entry in
   the owned `hc-tui` document (`machine`, `space`, `name`, `custom_label`),

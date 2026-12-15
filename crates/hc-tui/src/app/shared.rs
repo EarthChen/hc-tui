@@ -52,6 +52,7 @@ impl App {
         match result {
             Ok(()) => {
                 self.pending_actions += 1;
+                self.actions_submitted += 1;
                 true
             }
             Err(error) => {
@@ -72,6 +73,10 @@ impl App {
 
     pub(super) fn on_operation(&mut self, result: Option<Result<Outcome, String>>) {
         self.pending_actions = self.pending_actions.saturating_sub(1);
+        // The store answers in submit order: this result belongs to the
+        // action submitted `seq`-th.
+        self.actions_completed += 1;
+        let seq = self.actions_completed;
         match result {
             Some(Ok(Outcome::Ran(terminal, created_ms))) => {
                 self.on_popup_spawned(terminal, created_ms)
@@ -111,9 +116,10 @@ impl App {
                 core,
                 dirty,
                 unpushed,
+                submodules,
             })) => {
                 self.worktree_pending = None;
-                self.on_worktree_remove_changed(&core, dirty, unpushed);
+                self.on_worktree_remove_changed(&core, dirty, unpushed, submodules);
             }
             Some(Ok(Outcome::Written(written)))
                 if self
@@ -153,14 +159,23 @@ impl App {
                 self.popup_pending = None;
                 // A login still waiting for that terminal will not get it.
                 self.machine_login.take_if(|login| !login.started());
-                if self.worktree_pending.is_some() {
-                    // A worktree step's error lands in its overlay, or in
-                    // an Unavailable notice while no overlay is open.
-                    self.on_worktree_error(&error);
+                if let Some(kind) = self
+                    .worktree_pending
+                    .take_if(|step| step.seq == seq)
+                    .map(|step| step.kind)
+                {
+                    // This error answers the worktree step in flight: it
+                    // lands in its overlay, or in an Unavailable notice
+                    // while no overlay is open.
+                    self.on_worktree_error(kind, &error);
                 } else {
-                    // A failed close during the remove wait leaves the
-                    // confirmation stuck otherwise.
-                    if self.worktree_remove_wait.take().is_some()
+                    // The close during the remove wait failed; the
+                    // confirmation would stay stuck otherwise. Any other
+                    // action's error leaves the worktree flow alone.
+                    if self
+                        .worktree_remove_wait
+                        .take_if(|wait| wait.close_seq == seq)
+                        .is_some()
                         && let Some(crate::chrome::worktree::WorktreeOverlay::Remove(remove)) =
                             &mut self.worktree
                     {
@@ -173,6 +188,8 @@ impl App {
             None => {
                 self.operations = None;
                 self.pending_actions = 0;
+                self.actions_submitted = 0;
+                self.actions_completed = 0;
                 // No outcome will come for a worktree step in flight.
                 self.release_worktree_busy();
                 self.show_notice("Action failed", "The action worker stopped");
@@ -237,18 +254,30 @@ impl App {
     /// The machine that owns a workspace's panes, from whichever endpoint
     /// publishes them. `None` means the local machine.
     pub(super) fn workspace_machine(&self, workspace_id: &str) -> Option<String> {
-        let by_pane = self
-            .projection
-            .endpoints
-            .iter()
+        self.workspace_machine_in(None, workspace_id)
+    }
+
+    /// `workspace_machine` restricted to one endpoint: workspace ids are
+    /// only unique within their endpoint, so a caller that already knows
+    /// the endpoint must not read another's.
+    pub(super) fn workspace_machine_in(
+        &self,
+        endpoint: Option<&crate::chrome::snapshot::ClientEndpointId>,
+        workspace_id: &str,
+    ) -> Option<String> {
+        let endpoints = || {
+            self.projection
+                .endpoints
+                .iter()
+                .filter(move |e| endpoint.is_none_or(|want| &e.endpoint_id == want))
+        };
+        let by_pane = endpoints()
             .filter_map(|e| e.snapshot.as_deref())
             .flat_map(|s| &s.panes)
             .find(|p| p.workspace_id == workspace_id)
             .and_then(|p| p.pane_id.split_once('/').map(|(m, _)| m.to_owned()));
         by_pane.or_else(|| {
-            self.projection
-                .endpoints
-                .iter()
+            endpoints()
                 .filter_map(|e| e.snapshot.as_deref().map(|s| (&e.endpoint_id, s)))
                 .find(|(_, s)| s.workspaces.iter().any(|w| w.workspace_id == workspace_id))
                 .and_then(|(id, _)| match id {

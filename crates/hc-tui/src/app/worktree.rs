@@ -9,17 +9,36 @@
 //! `defaults/mods/worktree/main.js` (Apache-2.0).
 
 use super::*;
+use crate::chrome::snapshot::{ClientEndpointId, ClientShellSnapshot};
 use crate::chrome::worktree::{WorktreeCreate, WorktreeOpen, WorktreeOpenEntry, WorktreeOverlay};
 use crate::chrome::worktree_render::{accept_branch, sync_create_path};
 use crate::input::KeybindAction;
 use crate::operations::{Action, WorktreeKind};
 
-/// The worktree step in flight: a store error routes to the overlay
-/// when one is open, else to an Unavailable notice.
+/// What a worktree step is: a store error routes to the overlay when one
+/// is open, else to an Unavailable notice.
+#[derive(Clone, Copy)]
 pub(super) enum WorktreePending {
     Prepare,
     Add,
     Remove,
+}
+
+/// The worktree step in flight. The store answers in submit order, so
+/// `seq` (the count of actions submitted when it went out) ties an
+/// outcome or error to this step and no other.
+pub(super) struct WorktreeStep {
+    pub kind: WorktreePending,
+    pub seq: u64,
+}
+
+/// Where a worktree action started: the core and the endpoint whose
+/// workspace it targets. Workspace ids are only unique within their
+/// endpoint, and a core change invalidates every path and terminal
+/// address the action collected.
+pub(super) struct WorktreeOrigin {
+    pub core: String,
+    pub endpoint: ClientEndpointId,
 }
 
 impl App {
@@ -40,20 +59,27 @@ impl App {
         if self.worktree.is_some() || self.worktree_pending.is_some() {
             return;
         }
+        let Some(core) = self.view.core.as_ref().map(|c| c.id.clone()) else {
+            self.show_notice("Unavailable", "Worktree actions need a connected core");
+            return;
+        };
+        let endpoint = self.projection.active_endpoint_id.clone();
         let kind = match action {
             KeybindAction::NewWorktree => WorktreeKind::New,
             KeybindAction::OpenWorktree => WorktreeKind::Open,
             KeybindAction::RemoveWorktree => WorktreeKind::Remove,
             _ => return,
         };
-        let linked = self
-            .projection
-            .endpoints
-            .iter()
-            .filter_map(|e| e.snapshot.as_deref())
-            .flat_map(|s| &s.workspaces)
-            .find(|w| w.workspace_id == workspace_id)
-            .and_then(|w| w.worktree.as_ref())
+        let Some(workspace) = self
+            .endpoint_snapshot(&endpoint)
+            .and_then(|s| s.workspaces.iter().find(|w| w.workspace_id == workspace_id))
+        else {
+            self.show_notice("Unavailable", "The workspace is no longer there");
+            return;
+        };
+        let linked = workspace
+            .worktree
+            .as_ref()
             .is_some_and(|w| w.is_linked_worktree);
         match kind {
             WorktreeKind::New | WorktreeKind::Open if linked => {
@@ -72,7 +98,7 @@ impl App {
             }
             _ => {}
         }
-        let folder = self.workspace_folder(workspace_id);
+        let folder = self.workspace_folder(&endpoint, workspace_id);
         if folder.is_empty() {
             self.show_notice(
                 "Unavailable",
@@ -80,12 +106,14 @@ impl App {
             );
             return;
         }
+        let machine = self.workspace_machine_in(Some(&endpoint), workspace_id);
+        self.worktree_origin = Some(WorktreeOrigin { core, endpoint });
         self.submit_worktree_step(
             WorktreePending::Prepare,
             Action::WorktreePrepare {
                 kind,
                 workspace_id: workspace_id.to_owned(),
-                machine: self.workspace_machine(workspace_id),
+                machine,
                 folder,
                 directory: self.shell.worktree_directory.clone(),
                 home: self.branch.home.clone(),
@@ -96,15 +124,25 @@ impl App {
     /// Submit one worktree step and mark it in flight. A refused submit
     /// never produces an outcome, so the busy state clears at once —
     /// otherwise the pending marker blocks every later worktree action
-    /// and the busy overlay swallows Esc.
+    /// and the busy overlay swallows Esc. A step never goes out on a
+    /// core other than the one the action started on.
     pub(super) fn submit_worktree_step(
         &mut self,
         pending: WorktreePending,
         action: Action,
     ) -> bool {
-        self.worktree_pending = Some(pending);
+        let origin_core = self.worktree_origin.as_ref().map(|o| o.core.as_str());
+        if !origin_core.is_some_and(|core| self.core_is_current(core)) {
+            self.cancel_worktree("Core changed; reopen the worktree action");
+            return false;
+        }
         let submitted = self.try_submit_action(action);
-        if !submitted {
+        if submitted {
+            self.worktree_pending = Some(WorktreeStep {
+                kind: pending,
+                seq: self.actions_submitted,
+            });
+        } else {
             self.release_worktree_busy();
         }
         submitted
@@ -123,40 +161,69 @@ impl App {
         }
     }
 
-    /// The folder the action starts from: the workspace's first
-    /// terminal's live folder, else where the workspace was made
-    /// (herdr-app `place`).
-    fn workspace_folder(&self, workspace_id: &str) -> String {
-        for endpoint in &self.projection.endpoints {
-            let Some(snapshot) = endpoint.snapshot.as_deref() else {
-                continue;
-            };
-            if !snapshot
-                .workspaces
-                .iter()
-                .any(|w| w.workspace_id == workspace_id)
-            {
-                continue;
-            }
-            for pane in snapshot
-                .panes
-                .iter()
-                .filter(|p| p.workspace_id == workspace_id)
-            {
-                if let Some(term) = self.view.inventory.get(&pane.pane_id)
-                    && let Some(folder) = crate::workspace_branch::folder(term)
-                {
-                    return folder.to_owned();
+    /// End the action: the overlay, every busy marker and the origin go,
+    /// and the notice says why.
+    pub(super) fn cancel_worktree(&mut self, reason: &str) {
+        self.worktree = None;
+        self.worktree_pending = None;
+        self.worktree_remove_wait = None;
+        self.worktree_origin = None;
+        self.show_notice("Action unavailable", reason);
+    }
+
+    /// A core change ends a running worktree action: the facts, paths and
+    /// terminal addresses it holds belong to the old core. Runs on every
+    /// publish.
+    pub(super) fn fence_worktree_core(&mut self) {
+        let Some(origin) = &self.worktree_origin else {
+            return;
+        };
+        let active = self.worktree.is_some() || self.worktree_pending.is_some();
+        match self.view.core.as_ref() {
+            Some(core) if core.id != origin.core => {
+                if active {
+                    self.cancel_worktree("Core changed; the worktree action was cancelled");
+                } else {
+                    self.worktree_origin = None;
                 }
             }
-            return snapshot
-                .workspaces
-                .iter()
-                .find(|w| w.workspace_id == workspace_id)
-                .map(|w| w.new_workspace_cwd.clone())
-                .unwrap_or_default();
+            _ => {
+                if !active {
+                    self.worktree_origin = None;
+                }
+            }
         }
-        String::new()
+    }
+
+    /// The origin's endpoint snapshot, while the action runs.
+    pub(super) fn origin_snapshot(&self) -> Option<&ClientShellSnapshot> {
+        self.endpoint_snapshot(&self.worktree_origin.as_ref()?.endpoint)
+    }
+
+    /// The folder the action starts from: the workspace's first
+    /// terminal's live folder, else where the workspace was made
+    /// (herdr-app `place`). Read from the origin endpoint only.
+    fn workspace_folder(&self, endpoint: &ClientEndpointId, workspace_id: &str) -> String {
+        let Some(snapshot) = self.endpoint_snapshot(endpoint) else {
+            return String::new();
+        };
+        for pane in snapshot
+            .panes
+            .iter()
+            .filter(|p| p.workspace_id == workspace_id)
+        {
+            if let Some(term) = self.view.inventory.get(&pane.pane_id)
+                && let Some(folder) = crate::workspace_branch::folder(term)
+            {
+                return folder.to_owned();
+            }
+        }
+        snapshot
+            .workspaces
+            .iter()
+            .find(|w| w.workspace_id == workspace_id)
+            .map(|w| w.new_workspace_cwd.clone())
+            .unwrap_or_default()
     }
 
     /// The workspace showing a checkout: an exact checkout-root match
@@ -172,7 +239,11 @@ impl App {
                 continue;
             };
             for workspace in &snapshot.workspaces {
-                if self.workspace_machine(&workspace.workspace_id).as_deref() != machine {
+                if self
+                    .workspace_machine_in(Some(&endpoint.endpoint_id), &workspace.workspace_id)
+                    .as_deref()
+                    != machine
+                {
                     continue;
                 }
                 if workspace
@@ -209,14 +280,15 @@ impl App {
         workspace_id: &str,
         prep: crate::operations::WorktreePrep,
     ) {
-        if self.worktree_core_changed_notice(core) {
+        if self.worktree_outcome_stale(core) {
             return;
         }
         // Another modal took the surface while git ran.
         if self.dialog.is_some() || self.navigator.is_some() || self.settings.is_some() {
             return;
         }
-        let machine = self.workspace_machine(workspace_id);
+        let endpoint = self.worktree_origin.as_ref().map(|o| &o.endpoint);
+        let machine = self.workspace_machine_in(endpoint, workspace_id);
         match prep.kind {
             WorktreeKind::New => {
                 let seed = std::time::SystemTime::now()
@@ -278,7 +350,7 @@ impl App {
     /// `create`/`open` — the space follows the checkout folder and nests
     /// under the repo).
     pub(super) fn on_worktree_added(&mut self, core: &str, path: &str, machine: Option<String>) {
-        if self.worktree_core_changed_notice(core) {
+        if self.worktree_outcome_stale(core) {
             return;
         }
         self.worktree = None;
@@ -292,19 +364,18 @@ impl App {
         }
     }
 
-    /// A store error while a worktree step is in flight: the overlay's
+    /// A store error for the worktree step in flight: the overlay's
     /// error line when one is open, else an Unavailable notice.
-    pub(super) fn on_worktree_error(&mut self, error: &str) {
-        match self.worktree_pending.take() {
-            Some(WorktreePending::Prepare) => self.show_notice("Unavailable", error),
-            Some(WorktreePending::Add) => {
+    pub(super) fn on_worktree_error(&mut self, kind: WorktreePending, error: &str) {
+        match kind {
+            WorktreePending::Prepare => self.show_notice("Unavailable", error),
+            WorktreePending::Add => {
                 if let Some(WorktreeOverlay::Create(create)) = &mut self.worktree {
                     create.creating = false;
                     create.error = Some(error.to_owned());
                 }
             }
-            Some(WorktreePending::Remove) => self.on_worktree_remove_error(error),
-            None => {}
+            WorktreePending::Remove => self.on_worktree_remove_error(error),
         }
     }
 
@@ -312,17 +383,20 @@ impl App {
         self.view.core.as_ref().is_some_and(|c| c.id == core)
     }
 
-    /// True when the outcome's core no longer matches the connection —
-    /// the notice replaces the stale overlay.
-    fn worktree_core_changed_notice(&mut self, core: &str) -> bool {
-        if self.core_is_current(core) {
-            return false;
+    /// True when an outcome no longer belongs to the running action: it
+    /// came from another core than the one the action started on, or the
+    /// action was cancelled meanwhile. A live overlay and every busy
+    /// marker go with a core mismatch.
+    pub(super) fn worktree_outcome_stale(&mut self, core: &str) -> bool {
+        match &self.worktree_origin {
+            // Cancelled already (and told the user): drop the late outcome.
+            None => true,
+            Some(origin) if origin.core == core && self.core_is_current(core) => false,
+            Some(_) => {
+                self.cancel_worktree("Core changed; the worktree action was cancelled");
+                true
+            }
         }
-        self.show_notice(
-            "Action unavailable",
-            "Core changed; reopen the worktree action",
-        );
-        true
     }
 
     pub(super) fn submit_worktree_create(&mut self) {
@@ -333,8 +407,8 @@ impl App {
             return;
         }
         let branch = create.branch.trim().to_owned();
-        if branch.is_empty() {
-            create.error = Some("branch is required".into());
+        if let Err(error) = crate::worktree::validate_branch(&branch) {
+            create.error = Some(error);
             return;
         }
         accept_branch(&mut create.branch);
@@ -371,24 +445,29 @@ impl App {
         let machine = open.machine.clone();
         self.worktree = None;
         if let Some(workspace_id) = entry.open_workspace_id {
-            self.focus_workspace_by_id(&workspace_id);
+            self.focus_workspace_by_id(machine.as_deref(), &workspace_id);
         } else {
             self.open_worktree_workspace(machine, &entry.path);
         }
     }
 
     /// Focus an existing workspace the way Navigate's Accept does.
-    fn focus_workspace_by_id(&mut self, workspace_id: &str) {
-        let endpoint_id = self
-            .projection
-            .endpoints
-            .iter()
-            .find(|e| {
-                e.snapshot
-                    .as_deref()
-                    .is_some_and(|s| s.workspaces.iter().any(|w| w.workspace_id == workspace_id))
-            })
-            .map(|e| e.endpoint_id.clone());
+    /// Workspace ids repeat across endpoints, so the lookup keeps to
+    /// the machine the checkout lives on.
+    fn focus_workspace_by_id(&mut self, machine: Option<&str>, workspace_id: &str) {
+        let endpoint_id =
+            self.projection
+                .endpoints
+                .iter()
+                .find(|e| {
+                    e.snapshot.as_deref().is_some_and(|s| {
+                        s.workspaces.iter().any(|w| w.workspace_id == workspace_id)
+                    }) && self
+                        .workspace_machine_in(Some(&e.endpoint_id), workspace_id)
+                        .as_deref()
+                        == machine
+                })
+                .map(|e| e.endpoint_id.clone());
         let Some(endpoint_id) = endpoint_id else {
             return;
         };

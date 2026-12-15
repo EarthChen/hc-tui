@@ -5,7 +5,7 @@
 //! `defaults/mods/worktree/main.js` (Apache-2.0); hc-tui runs them
 //! through the core instead of a local server.
 
-use super::{Outcome, WorktreeKind, WorktreePrep};
+use super::{Outcome, RemoveConsent, WorktreeKind, WorktreePrep};
 use crate::selection::base64_decode;
 use crate::worktree;
 use hc_proto::client::{CallError, Client};
@@ -23,19 +23,39 @@ const MUTATE: Duration = Duration::from_secs(120);
 pub(super) struct Ran {
     code: i64,
     timed_out: bool,
+    /// The core cut the output at its cap: a safety check cannot read
+    /// what it did not get.
+    truncated: bool,
+    /// A stream was not valid base64.
+    malformed: bool,
     pub stdout: String,
     pub stderr: String,
 }
 
 impl Ran {
     pub(super) fn ok(&self) -> bool {
-        self.code == 0 && !self.timed_out
+        matches!(self.exit(), Ok(0))
+    }
+
+    /// The exit code, or why the answer cannot be trusted. A safety check
+    /// reads codes through this so a timeout, a cut stream or garbage
+    /// never looks like "nothing found".
+    pub(super) fn exit(&self) -> Result<i64, String> {
+        if self.timed_out {
+            Err("git timed out".into())
+        } else if self.truncated {
+            Err("git output was truncated".into())
+        } else if self.malformed {
+            Err("git output was unreadable".into())
+        } else {
+            Ok(self.code)
+        }
     }
 
     /// Git's own diagnostic, else the fallback (herdr `run_worktree_command`).
     pub(super) fn error(&self, fallback: &str) -> String {
-        if self.timed_out {
-            return "git timed out".into();
+        if let Err(untrusted) = self.exit() {
+            return untrusted;
         }
         let stderr = self.stderr.trim();
         let stdout = self.stdout.trim();
@@ -50,12 +70,12 @@ impl Ran {
 }
 
 /// The exec text streams arrive base64, lossy like the branch probe's.
-fn text(value: &serde_json::Value) -> String {
+/// `None` when the stream is missing or not base64.
+fn text(value: &serde_json::Value) -> Option<String> {
     value
         .as_str()
         .and_then(base64_decode)
         .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
-        .unwrap_or_default()
 }
 
 /// A refusal that holds for the whole call: the core does not offer
@@ -106,11 +126,14 @@ impl Git<'_> {
             .conn
             .call_timeout("machine.exec", Some(params), timeout)
             .await?;
+        let (stdout, stderr) = (text(&result["stdout"]), text(&result["stderr"]));
         Ok(Ran {
             code: result["code"].as_i64().unwrap_or(-1),
             timed_out: result["timed_out"].as_bool().unwrap_or(false),
-            stdout: text(&result["stdout"]),
-            stderr: text(&result["stderr"]),
+            truncated: result["truncated"].as_bool().unwrap_or(false),
+            malformed: stdout.is_none() || stderr.is_none(),
+            stdout: stdout.unwrap_or_default(),
+            stderr: stderr.unwrap_or_default(),
         })
     }
 }
@@ -153,6 +176,12 @@ async fn home_of(git: &Git<'_>, known: Option<&str>) -> Result<String, String> {
     Err("Could not find the machine's home folder".into())
 }
 
+/// A Windows drive prefix (`C:/`), anchored at the start.
+fn has_drive_prefix(path: &str) -> bool {
+    let bytes = path.as_bytes();
+    bytes.len() >= 3 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' && bytes[2] == b'/'
+}
+
 /// The configured worktrees root, expanded and validated (herdr-app
 /// `root`): a non-empty absolute path or `~/…`, no trailing separator.
 fn resolve_directory(directory: &str, home: &str) -> Result<String, String> {
@@ -160,7 +189,7 @@ fn resolve_directory(directory: &str, home: &str) -> Result<String, String> {
         return Err("worktrees.directory must be a non-empty path".into());
     }
     let path = worktree::expand_tilde(directory, home);
-    if !path.starts_with('/') && !path.contains(":/") {
+    if !path.starts_with('/') && !has_drive_prefix(&path) {
         return Err("worktrees.directory must be an absolute path or start with ~/".into());
     }
     Ok(path.trim_end_matches('/').to_owned())
@@ -193,6 +222,13 @@ pub(super) async fn prepare(
         return Err("git rev-parse failed".into());
     }
     let facts = worktree::repo_facts(top, common);
+    // The UI gates remove on the workspace's probed checkout, which can
+    // be another pane than the folder resolved here: re-check against the
+    // checkout this call actually found, so the main checkout is never
+    // the removal target.
+    if kind == WorktreeKind::Remove && !facts.linked {
+        return Err("This workspace is not a linked worktree checkout.".into());
+    }
     // Only `New` resolves the directory root (herdr-app): open and
     // remove never use it and must not fail on a broken directory
     // config or an unresolvable remote home.
@@ -216,6 +252,7 @@ pub(super) async fn prepare(
         dirty: false,
         locked: None,
         unpushed: Vec::new(),
+        submodules: 0,
     };
     match kind {
         WorktreeKind::New => {}
@@ -244,12 +281,10 @@ pub(super) async fn prepare(
             if !list.ok() {
                 return Err(list.error("git worktree list failed"));
             }
-            prep.locked = worktree::parse_worktree_list(&list.stdout)
-                .into_iter()
-                .find(|entry| entry.path == prep.facts.top)
-                .and_then(|entry| entry.locked);
-            let (_, unpushed) =
+            prep.locked = worktree::registered_checkout(&list.stdout, &prep.facts.top)?.locked;
+            let (submodules, unpushed) =
                 super::worktree_submodules::unpushed_submodules(&git, &prep.facts.top).await?;
+            prep.submodules = submodules;
             prep.unpushed = unpushed;
         }
     }
@@ -269,6 +304,7 @@ pub(super) async fn add(
     path: &str,
     branch: &str,
 ) -> Result<Outcome, String> {
+    worktree::validate_branch(branch)?;
     let git = Git { conn, machine };
     let show = git
         .run(&worktree::show_ref_argv(repo_root, branch), READ)
@@ -300,44 +336,43 @@ enum Recheck {
     Changed(Outcome),
 }
 
-/// herdr-app's re-checks before any destructive step: risk that appeared
-/// since the overlay opened asks for consent again, and a locked
-/// worktree refuses.
+/// herdr-app's re-checks before any destructive step: the checkout must
+/// still be a tracked, unlocked worktree, and risk that appeared since
+/// the overlay opened asks for consent again.
 async fn recheck(
     git: &Git<'_>,
     core: &str,
     repo_root: &str,
     path: &str,
-    dirty_at_open: bool,
-    unpushed_at_open: &[String],
+    consent: &RemoveConsent,
 ) -> Result<Recheck, String> {
-    let status = git.run(&worktree::status_argv(path), READ).await?;
-    if !status.ok() {
-        return Err(status.error("git status failed"));
-    }
-    let dirty = !status.stdout.trim().is_empty();
-    let (mods, unpushed) = super::worktree_submodules::unpushed_submodules(git, path).await?;
-    let changed =
-        (dirty && !dirty_at_open) || unpushed.iter().any(|name| !unpushed_at_open.contains(name));
-    if changed {
-        return Ok(Recheck::Changed(Outcome::WorktreeRemoveChanged {
-            core: core.to_owned(),
-            dirty,
-            unpushed,
-        }));
-    }
     let list = git
         .run(&worktree::worktree_list_argv(repo_root), READ)
         .await?;
     if !list.ok() {
         return Err(list.error("git worktree list failed"));
     }
-    if let Some(lock) = worktree::parse_worktree_list(&list.stdout)
-        .into_iter()
-        .find(|entry| entry.path == path)
-        .and_then(|entry| entry.locked)
-    {
+    // A checkout that vanished or went prunable is not a removal target;
+    // refuse before anything closes.
+    if let Some(lock) = worktree::registered_checkout(&list.stdout, path)?.locked {
         return Err(worktree::locked_message(&lock));
+    }
+    let status = git.run(&worktree::status_argv(path), READ).await?;
+    if !status.ok() {
+        return Err(status.error("git status failed"));
+    }
+    let dirty = !status.stdout.trim().is_empty();
+    let (mods, unpushed) = super::worktree_submodules::unpushed_submodules(git, path).await?;
+    let changed = (dirty && !consent.dirty)
+        || unpushed.iter().any(|name| !consent.unpushed.contains(name))
+        || mods > consent.submodules;
+    if changed {
+        return Ok(Recheck::Changed(Outcome::WorktreeRemoveChanged {
+            core: core.to_owned(),
+            dirty,
+            unpushed,
+            submodules: mods,
+        }));
     }
     Ok(Recheck::Clear { mods })
 }
@@ -349,17 +384,14 @@ pub(super) async fn check_remove(
     machine: &Option<String>,
     repo_root: &str,
     path: &str,
-    dirty_at_open: bool,
-    unpushed_at_open: &[String],
+    consent: &RemoveConsent,
 ) -> Result<Outcome, String> {
     let git = Git { conn, machine };
     let core = &conn.core().id;
-    Ok(
-        match recheck(&git, core, repo_root, path, dirty_at_open, unpushed_at_open).await? {
-            Recheck::Clear { .. } => Outcome::WorktreeRemoveChecked { core: core.clone() },
-            Recheck::Changed(outcome) => outcome,
-        },
-    )
+    Ok(match recheck(&git, core, repo_root, path, consent).await? {
+        Recheck::Clear { .. } => Outcome::WorktreeRemoveChecked { core: core.clone() },
+        Recheck::Changed(outcome) => outcome,
+    })
 }
 
 /// `git worktree remove`, re-checked once more after the terminals
@@ -372,18 +404,18 @@ pub(super) async fn remove(
     repo_root: &str,
     path: &str,
     force: bool,
-    dirty_at_open: bool,
-    unpushed_at_open: &[String],
+    consent: &RemoveConsent,
 ) -> Result<Outcome, String> {
     let git = Git { conn, machine };
     let core = &conn.core().id;
-    let mods = match recheck(&git, core, repo_root, path, dirty_at_open, unpushed_at_open).await? {
+    let mods = match recheck(&git, core, repo_root, path, consent).await? {
         Recheck::Clear { mods } => mods,
         Recheck::Changed(outcome) => return Ok(outcome),
     };
     // git refuses a dirty checkout or one with submodules unless forced;
     // the overlay already showed what is at risk (`force` covers a dirty
-    // checkout: the re-check passes dirty only when it was dirty at open).
+    // checkout: the re-check passes dirty only when it was dirty at open;
+    // the submodule count never grew past the one the overlay warned of).
     let force = force || mods > 0;
     let ran = git
         .run(&worktree::remove_argv(repo_root, path, force), MUTATE)
@@ -415,12 +447,66 @@ mod tests {
     }
 
     #[test]
+    fn a_drive_prefix_must_start_the_path() {
+        assert_eq!(
+            resolve_directory("C:\\worktrees\\", "").unwrap(),
+            "C:/worktrees"
+        );
+        assert!(resolve_directory("relative/C:/x", "/home/user").is_err());
+        assert!(resolve_directory("a:b", "/home/user").is_err());
+    }
+
+    fn ran_with(code: i64) -> Ran {
+        Ran {
+            code,
+            timed_out: false,
+            truncated: false,
+            malformed: false,
+            stdout: String::new(),
+            stderr: String::new(),
+        }
+    }
+
+    /// A safety check reads exit codes through `exit`, so a timeout, a
+    /// cut stream or garbage never passes as "nothing found".
+    #[test]
+    fn exit_distrusts_timeouts_cut_streams_and_garbage() {
+        assert_eq!(ran_with(1).exit(), Ok(1));
+        assert!(ran_with(0).ok());
+        for untrusted in [
+            Ran {
+                timed_out: true,
+                ..ran_with(0)
+            },
+            Ran {
+                truncated: true,
+                ..ran_with(0)
+            },
+            Ran {
+                malformed: true,
+                ..ran_with(0)
+            },
+        ] {
+            assert!(untrusted.exit().is_err());
+            assert!(!untrusted.ok(), "an untrusted answer is never a success");
+        }
+        assert_eq!(
+            Ran {
+                truncated: true,
+                ..ran_with(0)
+            }
+            .error("fallback"),
+            "git output was truncated"
+        );
+    }
+
+    #[test]
     fn ran_error_prefers_stderr_then_stdout_then_fallback() {
         let ran = Ran {
             code: 1,
-            timed_out: false,
             stdout: "out".into(),
             stderr: "err".into(),
+            ..ran_with(1)
         };
         assert_eq!(ran.error("fallback"), "err");
         let ran = Ran {

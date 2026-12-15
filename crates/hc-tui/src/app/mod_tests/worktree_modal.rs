@@ -56,11 +56,33 @@ fn remove_overlay() -> WorktreeOverlay {
         path: "/home/user/.herdr/worktrees/acme/feat-x".into(),
         dirty: false,
         unpushed: Vec::new(),
+        submodules: 0,
         locked: None,
         force_confirmation: false,
         error: None,
         removing: false,
     })
+}
+
+/// The origin a running worktree action holds: the connected core and
+/// the active endpoint.
+fn start_origin(app: &mut App) {
+    app.view
+        .core
+        .get_or_insert_with(|| hc_proto::hello::CoreInfo {
+            id: "core-test".into(),
+            name: "core".into(),
+            hostname: None,
+        });
+    app.worktree_origin = Some(super::super::worktree::WorktreeOrigin {
+        core: app
+            .view
+            .core
+            .as_ref()
+            .map(|c| c.id.clone())
+            .unwrap_or_default(),
+        endpoint: app.projection.active_endpoint_id.clone(),
+    });
 }
 
 fn app_with_t1() -> App {
@@ -115,6 +137,7 @@ async fn an_open_worktree_overlay_owns_ctrl_g_and_the_clipboard() {
 #[tokio::test]
 async fn a_refused_create_submit_does_not_wedge_the_overlay() {
     let mut app = app_with_t1();
+    start_origin(&mut app);
     app.worktree = Some(create_overlay(false));
     app.worktree_key(&term_key(Key::Enter, Mods::NONE, Action::Press));
     assert!(app.worktree_pending.is_none());
@@ -124,6 +147,27 @@ async fn a_refused_create_submit_does_not_wedge_the_overlay() {
     assert!(!create.creating, "Esc must work again");
     app.worktree_key(&term_key(Key::Escape, Mods::NONE, Action::Press));
     assert!(app.worktree.is_none());
+}
+
+/// A branch git would read as an option never reaches `git worktree add`.
+#[tokio::test]
+async fn a_branch_that_looks_like_an_option_stays_in_the_overlay() {
+    let mut app = app_with_t1();
+    start_origin(&mut app);
+    app.worktree = Some(create_overlay(false));
+    if let Some(WorktreeOverlay::Create(create)) = &mut app.worktree {
+        create.branch = crate::chrome::text_editor::TextEditor::new("--detach", true);
+    }
+    app.worktree_key(&term_key(Key::Enter, Mods::NONE, Action::Press));
+    let Some(WorktreeOverlay::Create(create)) = &app.worktree else {
+        panic!("the overlay stays open");
+    };
+    assert_eq!(
+        create.error.as_deref(),
+        Some("branch names cannot start with '-'")
+    );
+    assert!(!create.creating);
+    assert_eq!(app.pending_actions, 0, "nothing was submitted");
 }
 
 #[tokio::test]
@@ -138,7 +182,10 @@ async fn a_refused_prepare_does_not_block_later_worktree_actions() {
 async fn a_stopped_action_worker_releases_a_worktree_step_in_flight() {
     let mut app = app_with_t1();
     app.worktree = Some(create_overlay(true));
-    app.worktree_pending = Some(super::super::worktree::WorktreePending::Add);
+    app.worktree_pending = Some(super::super::worktree::WorktreeStep {
+        kind: super::super::worktree::WorktreePending::Add,
+        seq: 1,
+    });
     app.on_operation(None);
     assert!(app.worktree_pending.is_none());
     assert!(matches!(&app.worktree, Some(WorktreeOverlay::Create(c)) if !c.creating));

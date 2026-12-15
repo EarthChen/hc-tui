@@ -254,7 +254,7 @@ async fn create_submit_adds_the_worktree_and_opens_an_unnamed_workspace() {
     assert_eq!(
         add.expect("worktree add ran"),
         [
-            "git", "-C", REPO, "worktree", "add", "-b", "feat-x", &path, "HEAD"
+            "git", "-C", REPO, "worktree", "add", "-b", "feat-x", "--", &path, "HEAD"
         ]
     );
     let run: Vec<Value> = all
