@@ -421,6 +421,9 @@ mod machine_tests;
 mod creation_tests;
 
 #[cfg(test)]
+mod ratio_tests;
+
+#[cfg(test)]
 mod rebase_tests;
 
 #[cfg(test)]
