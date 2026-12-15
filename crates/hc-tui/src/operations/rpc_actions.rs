@@ -181,6 +181,25 @@ pub(super) async fn run_action(client: &Client, action: Action) -> Result<Outcom
             path,
             branch,
         } => super::worktree::add(client, &machine, &repo_root, &path, &branch).await,
+        Action::WorktreeRemove {
+            machine,
+            repo_root,
+            path,
+            force,
+            dirty_at_open,
+            unpushed_at_open,
+        } => {
+            super::worktree::remove(
+                client,
+                &machine,
+                &repo_root,
+                &path,
+                force,
+                dirty_at_open,
+                &unpushed_at_open,
+            )
+            .await
+        }
         Action::RunPopup { params } => {
             // `terminal.run` outcome is never replayed: like Create, a
             // transport failure leaves an unknown number of children.

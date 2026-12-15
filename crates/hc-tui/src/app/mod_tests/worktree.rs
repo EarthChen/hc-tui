@@ -13,12 +13,15 @@ use serde_json::{Value, json};
 use std::sync::Arc;
 use tokio::sync::mpsc;
 
-/// The probe's methods plus the workspace creation's.
-const WORKTREE_METHODS: &[&str] = &[
+/// The probe's methods plus the workspace creation's and the remove
+/// action's close flow.
+pub(super) const WORKTREE_METHODS: &[&str] = &[
     "machine.exec",
     "doc.get",
     "doc.set",
     "terminal.run",
+    "terminal.get",
+    "terminal.kill",
     "machine.list",
     "terminal.list",
 ];
@@ -28,7 +31,7 @@ const LINKED: &str = "/home/user/.herdr/worktrees/acme-shop/feat-x";
 const WORKTREES: &str = "/home/user/.herdr/worktrees";
 
 /// One operation result, applied like the runtime does.
-async fn settle(app: &mut App) {
+pub(super) async fn settle(app: &mut App) {
     let result = tokio::time::timeout(
         testcore::DEADLINE,
         App::operation_result(&mut app.operations),

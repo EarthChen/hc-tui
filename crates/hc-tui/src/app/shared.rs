@@ -86,6 +86,18 @@ impl App {
                 self.worktree_pending = None;
                 self.on_worktree_added(&core, &path, machine);
             }
+            Some(Ok(Outcome::WorktreeRemoved { core })) => {
+                self.worktree_pending = None;
+                self.on_worktree_removed(&core);
+            }
+            Some(Ok(Outcome::WorktreeRemoveChanged {
+                core,
+                dirty,
+                unpushed,
+            })) => {
+                self.worktree_pending = None;
+                self.on_worktree_remove_changed(&core, dirty, unpushed);
+            }
             Some(Ok(Outcome::Written(written)))
                 if self
                     .view
@@ -129,6 +141,15 @@ impl App {
                     // an Unavailable notice while no overlay is open.
                     self.on_worktree_error(&error);
                 } else {
+                    // A failed close during the remove wait leaves the
+                    // confirmation stuck otherwise.
+                    if self.worktree_remove_wait.take().is_some()
+                        && let Some(crate::chrome::worktree::WorktreeOverlay::Remove(remove)) =
+                            &mut self.worktree
+                    {
+                        remove.removing = false;
+                        remove.error = Some(error.clone());
+                    }
                     self.show_notice("Action failed", &error);
                 }
             }

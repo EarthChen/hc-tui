@@ -142,6 +142,7 @@ impl App {
             worktree: None,
             worktree_hits: Default::default(),
             worktree_pending: None,
+            worktree_remove_wait: None,
             menu: None,
             global_menu: None,
             machines: None,

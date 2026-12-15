@@ -36,10 +36,13 @@ On a Git checkout, `Ctrl+B G` (`new_worktree`) opens the new-worktree overlay: t
 An existing branch is checked out; a new one starts from `HEAD`. `open_worktree` (unset by default,
 like Herdr) lists the repo's worktrees — `/` focuses the filter, `Up`/`Down` choose, `Enter` opens —
 and focuses the workspace already on that checkout when there is one. The workspace context menu's
-`New worktree` and `Open worktree...` rows do the same on the right-clicked workspace. New/open start
-from the repo's main checkout, not a linked worktree. Git runs on the workspace's machine through
-`machine.exec`; a core that does not offer it reports `Unavailable`. `remove_worktree` is not
-implemented yet and reports `Unavailable`.
+`New worktree`, `Open worktree...` and `Delete worktree checkout...` rows do the same on the
+right-clicked workspace. New/open start from the repo's main checkout, not a linked worktree. Git
+runs on the workspace's machine through
+`machine.exec`; a core that does not offer it reports `Unavailable`. `remove_worktree` (unset by
+default, like Herdr) opens a confirmation on a linked worktree: it warns about uncommitted changes
+and unpushed submodule commits, refuses a locked worktree, closes the workspace's terminals and
+waits for them to exit, then removes the checkout folder. The branch is not deleted.
 
 Settings changed with `Ctrl+B s` (theme, status indicators, sound, toast delivery) are saved to your Herdr config.
 Nothing else in that file changes. [Runtime](runtime.md) covers the prefix, lock and navigation in more detail,

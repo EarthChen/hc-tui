@@ -2,7 +2,7 @@
 //! keybinds and their context-menu rows open the reference's overlays;
 //! git runs through the store's `machine.exec` sequences and the new
 //! checkout opens as an unnamed workspace that nests under its repo by
-//! checkout facts. The remove action lands separately.
+//! checkout facts. The remove action lives in `worktree_remove`.
 //!
 //! Derived from herdr src/client/shell/worktrees.rs (Apache-2.0); the
 //! open-or-focus choice and the unnamed space follow herdr-app
@@ -13,13 +13,13 @@ use crate::chrome::worktree::{WorktreeCreate, WorktreeOpen, WorktreeOpenEntry, W
 use crate::chrome::worktree_render::{accept_branch, sync_create_path};
 use crate::input::KeybindAction;
 use crate::operations::{Action, WorktreeKind};
-use crossterm::event::{KeyCode, KeyModifiers};
 
 /// The worktree step in flight: a store error routes to the overlay
 /// when one is open, else to an Unavailable notice.
 pub(super) enum WorktreePending {
     Prepare,
     Add,
+    Remove,
 }
 
 impl App {
@@ -67,14 +67,6 @@ impl App {
                 self.show_notice(
                     "Unavailable",
                     "This workspace is not a linked worktree checkout.",
-                );
-                return;
-            }
-            // The remove overlay lands with the remove action.
-            WorktreeKind::Remove => {
-                self.show_notice(
-                    "Unavailable",
-                    "Worktree actions aren't available in hc-tui yet",
                 );
                 return;
             }
@@ -185,11 +177,7 @@ impl App {
         workspace_id: &str,
         prep: crate::operations::WorktreePrep,
     ) {
-        if !self.core_is_current(core) {
-            self.show_notice(
-                "Action unavailable",
-                "Core changed; reopen the worktree action",
-            );
+        if self.worktree_core_changed_notice(core) {
             return;
         }
         // Another modal took the surface while git ran.
@@ -249,8 +237,8 @@ impl App {
                     opening: false,
                 }));
             }
-            // The remove overlay lands with the remove action.
-            WorktreeKind::Remove => {}
+            // The remove confirmation opens with the safety warnings.
+            WorktreeKind::Remove => self.open_remove_overlay(workspace_id, &prep),
         }
     }
 
@@ -258,11 +246,7 @@ impl App {
     /// `create`/`open` — the space follows the checkout folder and nests
     /// under the repo).
     pub(super) fn on_worktree_added(&mut self, core: &str, path: &str, machine: Option<String>) {
-        if !self.core_is_current(core) {
-            self.show_notice(
-                "Action unavailable",
-                "Core changed; reopen the worktree action",
-            );
+        if self.worktree_core_changed_notice(core) {
             return;
         }
         self.worktree = None;
@@ -287,12 +271,26 @@ impl App {
                     create.error = Some(error.to_owned());
                 }
             }
+            Some(WorktreePending::Remove) => self.on_worktree_remove_error(error),
             None => {}
         }
     }
 
-    fn core_is_current(&self, core: &str) -> bool {
+    pub(super) fn core_is_current(&self, core: &str) -> bool {
         self.view.core.as_ref().is_some_and(|c| c.id == core)
+    }
+
+    /// True when the outcome's core no longer matches the connection —
+    /// the notice replaces the stale overlay.
+    fn worktree_core_changed_notice(&mut self, core: &str) -> bool {
+        if self.core_is_current(core) {
+            return false;
+        }
+        self.show_notice(
+            "Action unavailable",
+            "Core changed; reopen the worktree action",
+        );
+        true
     }
 
     pub(super) fn submit_worktree_create(&mut self) {
@@ -374,132 +372,14 @@ impl App {
         }
     }
 
-    /// Keys while a worktree overlay is open — the reference's
-    /// `route_worktree_overlay_key`.
-    pub(super) fn worktree_key(&mut self, key: &input::TerminalKey) {
-        let combo = crate::input::terminal_key_of(key);
-        let busy = self.worktree.as_ref().is_some_and(WorktreeOverlay::busy);
-        if combo.code == KeyCode::Esc {
-            if !busy {
-                self.worktree = None;
-            }
-            return;
-        }
-        if combo.code == KeyCode::Enter {
-            match &self.worktree {
-                Some(WorktreeOverlay::Create(_)) => self.submit_worktree_create(),
-                Some(WorktreeOverlay::Open(_)) => self.submit_worktree_open(),
-                None => {}
-            }
-            return;
-        }
-        match &mut self.worktree {
-            Some(WorktreeOverlay::Create(create)) if !create.creating => {
-                create.branch.handle_key(key);
-                sync_create_path(create);
-            }
-            Some(WorktreeOverlay::Open(open)) if !open.opening => {
-                if open.search_focused
-                    && let Some(changed) = open.query.handle_key(key)
-                {
-                    if changed && let Some(first) = open.filtered_indices().first().copied() {
-                        open.selected = first;
-                    }
-                    return;
-                }
-                match combo.code {
-                    KeyCode::Up => open.move_selection(-1),
-                    KeyCode::Down => open.move_selection(1),
-                    KeyCode::Char('n') | KeyCode::Char('p')
-                        if combo.modifiers == KeyModifiers::CONTROL =>
-                    {
-                        open.move_selection(if combo.code == KeyCode::Char('n') {
-                            1
-                        } else {
-                            -1
-                        });
-                    }
-                    KeyCode::Char('/') if !open.search_focused => {
-                        open.search_focused = true;
-                    }
-                    _ => {}
-                }
-            }
-            _ => {}
-        }
-    }
-
-    /// A text commit (paste/IME) into the overlay's focused editor.
-    pub(super) fn insert_worktree_text(&mut self, text: &str) -> bool {
-        match &mut self.worktree {
-            Some(WorktreeOverlay::Create(create)) if !create.creating => {
-                if create.branch.insert(text) {
-                    sync_create_path(create);
-                }
-                true
-            }
-            Some(WorktreeOverlay::Open(open)) if open.search_focused && !open.opening => {
-                if open.query.insert(text)
-                    && let Some(first) = open.filtered_indices().first().copied()
-                {
-                    open.selected = first;
-                }
-                true
-            }
-            _ => false,
-        }
-    }
-
-    /// Pointer while a worktree overlay is open — the reference's mouse
-    /// arm: scroll moves the open selection, a row click opens it, the
-    /// search row focuses the filter, cancel closes unless busy.
-    pub(super) fn worktree_mouse(&mut self, mouse: input::MouseInput) {
-        use input::{MouseButton, MouseEventKind};
-        let point = (mouse.col, mouse.row);
-        let contains = |rect: ratatui::layout::Rect| {
-            rect.contains(ratatui::layout::Position::new(point.0, point.1))
-        };
-        match mouse.kind {
-            MouseEventKind::ScrollUp => {
-                if let Some(WorktreeOverlay::Open(open)) = &mut self.worktree {
-                    open.move_selection(-1);
-                }
-            }
-            MouseEventKind::ScrollDown => {
-                if let Some(WorktreeOverlay::Open(open)) = &mut self.worktree {
-                    open.move_selection(1);
-                }
-            }
-            MouseEventKind::Down(MouseButton::Left) => {
-                let busy = self.worktree.as_ref().is_some_and(WorktreeOverlay::busy);
-                if contains(self.worktree_hits.cancel) {
-                    if !busy {
-                        self.worktree = None;
-                    }
-                } else if contains(self.worktree_hits.search) {
-                    if let Some(WorktreeOverlay::Open(open)) = &mut self.worktree {
-                        open.search_focused = true;
-                    }
-                } else if let Some((_, index)) = self
-                    .worktree_hits
-                    .rows
-                    .iter()
-                    .find(|(rect, _)| contains(*rect))
-                    .copied()
-                {
-                    if let Some(WorktreeOverlay::Open(open)) = &mut self.worktree {
-                        open.selected = index;
-                    }
-                    self.submit_worktree_open();
-                } else if contains(self.worktree_hits.primary) {
-                    match &self.worktree {
-                        Some(WorktreeOverlay::Create(_)) => self.submit_worktree_create(),
-                        Some(WorktreeOverlay::Open(_)) => self.submit_worktree_open(),
-                        None => {}
-                    }
-                }
-            }
-            _ => {}
+    /// Enter/primary submits whichever overlay is open. Keys, paste and
+    /// mouse routing live in `worktree_input`.
+    pub(super) fn submit_worktree_overlay(&mut self) {
+        match &self.worktree {
+            Some(WorktreeOverlay::Create(_)) => self.submit_worktree_create(),
+            Some(WorktreeOverlay::Open(_)) => self.submit_worktree_open(),
+            Some(WorktreeOverlay::Remove(_)) => self.submit_worktree_remove(),
+            None => {}
         }
     }
 }

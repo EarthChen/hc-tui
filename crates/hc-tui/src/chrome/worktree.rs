@@ -8,15 +8,17 @@ use super::text_editor::TextEditor;
 pub(crate) enum WorktreeOverlay {
     Create(WorktreeCreate),
     Open(WorktreeOpen),
+    Remove(WorktreeRemove),
 }
 
 impl WorktreeOverlay {
     /// A step in flight swallows Esc and the cancel button, like the
-    /// reference's `creating`/`opening` guards.
+    /// reference's `creating`/`opening`/`removing` guards.
     pub(crate) fn busy(&self) -> bool {
         match self {
             Self::Create(create) => create.creating,
             Self::Open(open) => open.opening,
+            Self::Remove(remove) => remove.removing,
         }
     }
 }
@@ -113,6 +115,46 @@ impl WorktreeOpen {
             .unwrap_or(0);
         let next = (current as isize + delta).clamp(0, filtered.len() as isize - 1) as usize;
         self.selected = filtered[next];
+    }
+}
+
+/// The remove confirmation (issue #129): the reference's overlay plus
+/// herdr-app's upfront dirty/unpushed-submodule warnings. `locked`
+/// blocks the removal entirely; `force_confirmation` is the consent
+/// for `--force`.
+pub(crate) struct WorktreeRemove {
+    pub workspace_id: String,
+    pub machine: Option<String>,
+    /// The main checkout the remove command runs against.
+    pub repo_root: String,
+    /// The linked checkout being removed.
+    pub path: String,
+    pub dirty: bool,
+    pub unpushed: Vec<String>,
+    pub locked: Option<String>,
+    pub force_confirmation: bool,
+    pub error: Option<String>,
+    pub removing: bool,
+}
+
+impl WorktreeRemove {
+    /// The warning lines shown above the status row (herdr-app `render`).
+    pub(crate) fn warnings(&self) -> Vec<String> {
+        let mut out = Vec::new();
+        if self.dirty {
+            out.push("It has uncommitted changes: they will be lost.".into());
+        }
+        if !self.unpushed.is_empty() {
+            out.push(format!(
+                "Submodule {} has commits that aren't pushed anywhere: they will be lost.",
+                self.unpushed.join(", ")
+            ));
+        }
+        out
+    }
+
+    pub(crate) fn locked_message(&self) -> Option<String> {
+        self.locked.as_deref().map(crate::worktree::locked_message)
     }
 }
 

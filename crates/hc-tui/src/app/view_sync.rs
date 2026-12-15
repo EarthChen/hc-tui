@@ -125,6 +125,9 @@ impl App {
         // the publish just invalidated cannot paint a stale Waiting.
         self.tick_waiting(Instant::now());
         self.tick_branch(Instant::now());
+        // The remove wait advances when a publish drops the closed
+        // terminals from the inventory.
+        self.tick_worktree_remove(Instant::now());
         self.refresh_projection();
         // Focusing marks the active tab's panes seen — an idle agent
         // reports `Done` only while its workspace stayed background.

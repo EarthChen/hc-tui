@@ -7,6 +7,7 @@ mod rebase;
 mod rpc;
 mod rpc_actions;
 mod worktree;
+mod worktree_submodules;
 
 use crate::structure::Document;
 pub use edit::{Change, Edit, tab_key};
@@ -201,6 +202,18 @@ pub enum Action {
         path: String,
         branch: String,
     },
+    /// `git worktree remove` after the space's terminals exited: the
+    /// herdr-app safety re-checks (status, submodules, lock) run first,
+    /// then the removal keeps the branch. `dirty_at_open`/
+    /// `unpushed_at_open` are the consent the overlay showed.
+    WorktreeRemove {
+        machine: Option<String>,
+        repo_root: String,
+        path: String,
+        force: bool,
+        dirty_at_open: bool,
+        unpushed_at_open: Vec<String>,
+    },
 }
 
 /// Which worktree overlay a prepare step feeds.
@@ -256,6 +269,18 @@ pub enum Outcome {
         path: String,
         machine: Option<String>,
     },
+    /// The checkout was removed; the branch stays.
+    WorktreeRemoved {
+        core: String,
+    },
+    /// Risk appeared since the remove overlay opened: the caller shows
+    /// the new warnings and asks for consent again (herdr-app's
+    /// "It changed since this opened").
+    WorktreeRemoveChanged {
+        core: String,
+        dirty: bool,
+        unpushed: Vec<String>,
+    },
 }
 
 #[cfg(test)]
@@ -308,6 +333,7 @@ fn action_deadline(action: &Action) -> std::time::Duration {
         Action::PutImage { .. } => std::time::Duration::from_secs(120),
         Action::WorktreeAdd { .. } => std::time::Duration::from_secs(130),
         Action::WorktreePrepare { .. } => std::time::Duration::from_secs(30),
+        Action::WorktreeRemove { .. } => std::time::Duration::from_secs(180),
         _ => std::time::Duration::from_secs(15),
     }
 }

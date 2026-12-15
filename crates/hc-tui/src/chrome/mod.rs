@@ -91,6 +91,7 @@ pub(crate) mod wide;
 pub mod workspace;
 pub(crate) mod worktree;
 pub(crate) mod worktree_render;
+pub(crate) mod worktree_render_remove;
 
 use std::path::PathBuf;
 

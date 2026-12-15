@@ -10,6 +10,7 @@ use super::popup_frame::{PopupChrome, open_centered, overlay_bg};
 use super::render::{display_width, put_right_text, put_text};
 use super::text_editor::{self, TextEditor};
 use super::worktree::{WorktreeCreate, WorktreeOpen, WorktreeOverlay};
+use super::worktree_render_remove::render_remove;
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
@@ -33,6 +34,7 @@ pub(crate) fn render_worktree_overlay_with_shadow(
     match overlay {
         WorktreeOverlay::Create(create) => render_create(buf, create, palette, shadow),
         WorktreeOverlay::Open(open) => render_open(buf, open, palette, shadow),
+        WorktreeOverlay::Remove(remove) => render_remove(buf, remove, palette, shadow),
     }
 }
 

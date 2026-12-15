@@ -16,24 +16,24 @@ use std::time::Duration;
 /// Read-only probes stay bound like the branch probe's; a checkout can
 /// take a while on a big repo, so the mutation borrows the protocol
 /// call-timeout scale (herdr-app allows 600 s; 120 s matches `PutImage`).
-const READ: Duration = Duration::from_secs(5);
+pub(super) const READ: Duration = Duration::from_secs(5);
 const MUTATE: Duration = Duration::from_secs(120);
 
 /// One finished `machine.exec`.
-struct Ran {
+pub(super) struct Ran {
     code: i64,
     timed_out: bool,
-    stdout: String,
-    stderr: String,
+    pub stdout: String,
+    pub stderr: String,
 }
 
 impl Ran {
-    fn ok(&self) -> bool {
+    pub(super) fn ok(&self) -> bool {
         self.code == 0 && !self.timed_out
     }
 
     /// Git's own diagnostic, else the fallback (herdr `run_worktree_command`).
-    fn error(&self, fallback: &str) -> String {
+    pub(super) fn error(&self, fallback: &str) -> String {
         if self.timed_out {
             return "git timed out".into();
         }
@@ -74,13 +74,13 @@ fn exec_error(error: CallError) -> String {
     }
 }
 
-struct Git<'a> {
+pub(super) struct Git<'a> {
     conn: &'a Client,
     machine: &'a Option<String>,
 }
 
 impl Git<'_> {
-    async fn run(&self, argv: &[String], timeout: Duration) -> Result<Ran, String> {
+    pub(super) async fn run(&self, argv: &[String], timeout: Duration) -> Result<Ran, String> {
         let params = json!({
             "argv": argv,
             "on": self.machine,
@@ -133,7 +133,7 @@ fn resolve_directory(directory: &str, home: &str) -> Result<String, String> {
 
 /// The read-only facts the overlays open with. `New` needs the repo and
 /// the directory; `Open` also lists the checkouts; `Remove` adds the
-/// safety checks with the remove action.
+/// dirty/locked/unpushed-submodule safety checks (herdr-app).
 pub(super) async fn prepare(
     conn: &Client,
     machine: &Option<String>,
@@ -180,8 +180,30 @@ pub(super) async fn prepare(
             }
             prep.entries = worktree::parse_worktree_list(&list.stdout);
         }
-        // The remove safety checks land with the remove action.
-        WorktreeKind::Remove => {}
+        // The remove safety checks: dirty status, the lock, and
+        // submodule commits that exist nowhere else (herdr-app).
+        WorktreeKind::Remove => {
+            let status = git
+                .run(&worktree::status_argv(&prep.facts.top), READ)
+                .await?;
+            if !status.ok() {
+                return Err(status.error("git status failed"));
+            }
+            prep.dirty = !status.stdout.trim().is_empty();
+            let list = git
+                .run(&worktree::worktree_list_argv(&prep.facts.main), READ)
+                .await?;
+            if !list.ok() {
+                return Err(list.error("git worktree list failed"));
+            }
+            prep.locked = worktree::parse_worktree_list(&list.stdout)
+                .into_iter()
+                .find(|entry| entry.path == prep.facts.top)
+                .and_then(|entry| entry.locked);
+            let (_, unpushed) =
+                super::worktree_submodules::unpushed_submodules(&git, &prep.facts.top).await?;
+            prep.unpushed = unpushed;
+        }
     }
     Ok(Outcome::WorktreePrepared {
         core: conn.core().id.clone(),
@@ -219,6 +241,63 @@ pub(super) async fn add(
         core: conn.core().id.clone(),
         path: path.to_owned(),
         machine: machine.clone(),
+    })
+}
+
+/// `git worktree remove` with herdr-app's safety re-checks: risk that
+/// appeared since the overlay opened asks for consent again, a locked
+/// worktree refuses, and the removal forces only what the consent
+/// covers. The caller closes the space's terminals and waits for them
+/// to exit before submitting this.
+pub(super) async fn remove(
+    conn: &Client,
+    machine: &Option<String>,
+    repo_root: &str,
+    path: &str,
+    force: bool,
+    dirty_at_open: bool,
+    unpushed_at_open: &[String],
+) -> Result<Outcome, String> {
+    let git = Git { conn, machine };
+    let status = git.run(&worktree::status_argv(path), READ).await?;
+    if !status.ok() {
+        return Err(status.error("git status failed"));
+    }
+    let dirty = !status.stdout.trim().is_empty();
+    let (mods, unpushed) = super::worktree_submodules::unpushed_submodules(&git, path).await?;
+    let changed =
+        (dirty && !dirty_at_open) || unpushed.iter().any(|name| !unpushed_at_open.contains(name));
+    if changed {
+        return Ok(Outcome::WorktreeRemoveChanged {
+            core: conn.core().id.clone(),
+            dirty,
+            unpushed,
+        });
+    }
+    let list = git
+        .run(&worktree::worktree_list_argv(repo_root), READ)
+        .await?;
+    if !list.ok() {
+        return Err(list.error("git worktree list failed"));
+    }
+    if let Some(lock) = worktree::parse_worktree_list(&list.stdout)
+        .into_iter()
+        .find(|entry| entry.path == path)
+        .and_then(|entry| entry.locked)
+    {
+        return Err(worktree::locked_message(&lock));
+    }
+    // git refuses a dirty checkout or one with submodules unless forced;
+    // the overlay already showed what is at risk.
+    let force = force || dirty || mods > 0;
+    let ran = git
+        .run(&worktree::remove_argv(repo_root, path, force), MUTATE)
+        .await?;
+    if !ran.ok() {
+        return Err(ran.error("git worktree remove failed"));
+    }
+    Ok(Outcome::WorktreeRemoved {
+        core: conn.core().id.clone(),
     })
 }
 

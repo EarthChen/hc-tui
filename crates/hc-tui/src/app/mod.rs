@@ -81,6 +81,8 @@ mod worker_popup;
 mod worker_popup_mouse;
 mod worker_popup_titlebar;
 mod worktree;
+mod worktree_input;
+mod worktree_remove;
 
 pub use input::UiEvent;
 pub use pane::{OpenAttach, PaneEv, Role, Spec};
@@ -205,6 +207,9 @@ pub struct App {
     /// The worktree step in flight — routes a store error to the overlay
     /// or an Unavailable notice.
     worktree_pending: Option<worktree::WorktreePending>,
+    /// The remove action's close-and-wait state between the confirm and
+    /// the git removal.
+    worktree_remove_wait: Option<worktree_remove::RemoveWait>,
     /// Open right-click context menu (`ClientShellOverlay::ContextMenu`).
     menu: Option<crate::chrome::menu::ContextMenu>,
     /// The sidebar footer's `menu` launcher popup — the reference's

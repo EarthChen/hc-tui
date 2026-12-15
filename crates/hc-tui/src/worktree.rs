@@ -284,6 +284,16 @@ pub fn is_not_working_tree_error(message: &str) -> bool {
     lower.contains("is not a working tree") || lower.contains("is not a worktree")
 }
 
+/// The locked refusal line for a porcelain `locked` record (empty when
+/// git gave no reason), shared by the remove worker and the overlay.
+pub fn locked_message(reason: &str) -> String {
+    if reason.is_empty() {
+        "This worktree is locked.".to_owned()
+    } else {
+        format!("This worktree is locked: {reason}")
+    }
+}
+
 #[cfg(test)]
 #[path = "worktree_tests.rs"]
 mod tests;
