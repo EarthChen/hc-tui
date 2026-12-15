@@ -6,6 +6,7 @@
 //! Machine rows are the hc-tui extension documented in parity.md.
 use super::input::{MouseButton, MouseEventKind, MouseInput, TerminalKey};
 use super::*;
+use crate::chrome::machines::EnterAction;
 use crate::chrome::menu::{ContextMenu, ContextMenuAction, ContextMenuTarget};
 use crate::operations::{Action, Change};
 use crossterm::event::KeyCode;
@@ -41,8 +42,13 @@ impl App {
             // A remote machine is connected only while its endpoint is
             // Online; the Local row's own items never depend on this.
             let connected = self.endpoint_is_online(&hit);
+            let can_log_in = self.machine_enter_action(&hit) == EnterAction::LogIn;
             self.menu = Some(ContextMenu {
-                target: ContextMenuTarget::Machine { name, connected },
+                target: ContextMenuTarget::Machine {
+                    name,
+                    connected,
+                    can_log_in,
+                },
                 x: point.0,
                 y: point.1,
                 highlighted: 0,
@@ -323,6 +329,9 @@ impl App {
                     self.submit_action(Action::Machine(crate::operations::MachineOp::Connect {
                         machine: machine.clone(),
                     }));
+                }
+                (Some(machine), ContextMenuAction::MachineLogIn) => {
+                    self.log_in_or_connect(machine.clone());
                 }
                 (Some(machine), ContextMenuAction::MachineRename) => {
                     self.machine_rename(machine.clone());
