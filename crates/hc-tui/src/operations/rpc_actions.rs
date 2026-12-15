@@ -181,6 +181,23 @@ pub(super) async fn run_action(client: &Client, action: Action) -> Result<Outcom
             path,
             branch,
         } => super::worktree::add(client, &machine, &repo_root, &path, &branch).await,
+        Action::WorktreeRecheck {
+            machine,
+            repo_root,
+            path,
+            dirty_at_open,
+            unpushed_at_open,
+        } => {
+            super::worktree::check_remove(
+                client,
+                &machine,
+                &repo_root,
+                &path,
+                dirty_at_open,
+                &unpushed_at_open,
+            )
+            .await
+        }
         Action::WorktreeRemove {
             machine,
             repo_root,

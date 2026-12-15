@@ -1,8 +1,8 @@
 //! The remove worktree action (issue #129): the reference's confirmation
 //! overlay with herdr-app's safety checks — linked checkouts only, dirty
 //! and unpushed-submodule warnings, a locked worktree refuses, the
-//! space's terminals close and exit before `git worktree remove`, and
-//! the branch stays.
+//! safety re-checks run before the space's terminals close and exit,
+//! and `git worktree remove` keeps the branch.
 //!
 //! Derived from herdr src/client/shell/worktrees.rs (Apache-2.0) and
 //! herdr-app defaults/mods/worktree/main.js (`remove`) (Apache-2.0).
@@ -46,22 +46,20 @@ impl App {
         }));
     }
 
-    /// Enter on the confirmation: close the space's terminals and wait
-    /// for them to exit, then remove. A retry while they still live
-    /// re-arms the wait (herdr-app's "Press Enter to check again").
+    /// Enter on the confirmation: re-check status, submodules and the
+    /// lock first (herdr-app) — the space's terminals stay alive if
+    /// anything changed or the checkout is locked. A retry while they
+    /// still live re-arms the wait (herdr-app's "Press Enter to check
+    /// again").
     pub(super) fn submit_worktree_remove(&mut self) {
-        let (workspace_id, retry) = match &mut self.worktree {
-            Some(WorktreeOverlay::Remove(remove))
-                if !remove.removing && remove.locked.is_none() =>
-            {
-                remove.error = None;
-                (
-                    remove.workspace_id.clone(),
-                    self.worktree_remove_wait.is_some(),
-                )
-            }
-            _ => return,
+        let retry = self.worktree_remove_wait.is_some();
+        let Some(WorktreeOverlay::Remove(remove)) = &mut self.worktree else {
+            return;
         };
+        if remove.removing || remove.locked.is_some() {
+            return;
+        }
+        remove.error = None;
         if retry {
             if self.worktree_wait_has_live() {
                 if let Some(wait) = &mut self.worktree_remove_wait {
@@ -76,6 +74,27 @@ impl App {
             self.submit_worktree_remove_git();
             return;
         }
+        remove.removing = true;
+        let action = Action::WorktreeRecheck {
+            machine: remove.machine.clone(),
+            repo_root: remove.repo_root.clone(),
+            path: remove.path.clone(),
+            dirty_at_open: remove.dirty,
+            unpushed_at_open: remove.unpushed.clone(),
+        };
+        self.submit_worktree_step(WorktreePending::Remove, action);
+    }
+
+    /// The re-checks passed: close the space's terminals and wait for
+    /// them to exit before the git removal.
+    pub(super) fn on_worktree_remove_checked(&mut self, core: &str) {
+        if !self.core_is_current(core) {
+            return;
+        }
+        let workspace_id = match &self.worktree {
+            Some(WorktreeOverlay::Remove(remove)) if remove.removing => remove.workspace_id.clone(),
+            _ => return,
+        };
         let ids: Vec<String> = self
             .projection
             .endpoints
@@ -100,14 +119,13 @@ impl App {
         {
             *fallback = Some(next);
         }
-        if let Some(WorktreeOverlay::Remove(remove)) = &mut self.worktree {
-            remove.removing = true;
-        }
         self.worktree_remove_wait = Some(RemoveWait {
             addresses: ids,
             deadline: Instant::now() + REMOVE_WAIT,
         });
-        self.submit_action(action);
+        if !self.try_submit_action(action) {
+            self.release_worktree_busy();
+        }
     }
 
     fn submit_worktree_remove_git(&mut self) {
@@ -115,21 +133,15 @@ impl App {
             return;
         };
         remove.removing = true;
-        let machine = remove.machine.clone();
-        let repo_root = remove.repo_root.clone();
-        let path = remove.path.clone();
-        let force = remove.force_confirmation;
-        let dirty_at_open = remove.dirty;
-        let unpushed_at_open = remove.unpushed.clone();
-        self.worktree_pending = Some(WorktreePending::Remove);
-        self.submit_action(Action::WorktreeRemove {
-            machine,
-            repo_root,
-            path,
-            force,
-            dirty_at_open,
-            unpushed_at_open,
-        });
+        let action = Action::WorktreeRemove {
+            machine: remove.machine.clone(),
+            repo_root: remove.repo_root.clone(),
+            path: remove.path.clone(),
+            force: remove.force_confirmation,
+            dirty_at_open: remove.dirty,
+            unpushed_at_open: remove.unpushed.clone(),
+        };
+        self.submit_worktree_step(WorktreePending::Remove, action);
     }
 
     /// The repo parent workspace's terminal: same worktree group key,

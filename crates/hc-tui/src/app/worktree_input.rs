@@ -62,7 +62,10 @@ impl App {
         }
     }
 
-    /// A text commit (paste/IME) into the overlay's focused editor.
+    /// A text commit (paste/IME) into the overlay's focused editor. An
+    /// open overlay always consumes it: with no focused editor (remove,
+    /// unfocused search, a step in flight) the text is eaten, never sent
+    /// to the pane behind the modal.
     pub(super) fn insert_worktree_text(&mut self, text: &str) -> bool {
         match &mut self.worktree {
             Some(WorktreeOverlay::Create(create)) if !create.creating => {
@@ -79,7 +82,8 @@ impl App {
                 }
                 true
             }
-            _ => false,
+            Some(_) => true,
+            None => false,
         }
     }
 

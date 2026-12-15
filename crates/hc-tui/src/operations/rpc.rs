@@ -116,6 +116,7 @@ pub(super) async fn run(
         Action::Exec { .. } => &["machine.exec"],
         Action::WorktreePrepare { .. }
         | Action::WorktreeAdd { .. }
+        | Action::WorktreeRecheck { .. }
         | Action::WorktreeRemove { .. } => &["machine.exec"],
         Action::RunPopup { .. } => &["terminal.run"],
         // `terminal.put` exists on every core hc-tui runs on; the pieces

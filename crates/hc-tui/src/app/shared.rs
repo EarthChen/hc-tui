@@ -20,12 +20,19 @@ impl App {
     }
 
     pub(super) fn submit_action(&mut self, action: Action) {
+        self.try_submit_action(action);
+    }
+
+    /// Whether the store took the action. A refusal shows its notice and
+    /// no outcome ever arrives, so a caller holding busy state must
+    /// release it.
+    pub(super) fn try_submit_action(&mut self, action: Action) -> bool {
         if !matches!(self.view.link, Link::Online) || !matches!(self.view.rpc, Link::Online) {
             self.show_notice(
                 "Layout unavailable",
                 "A live inventory subscription is required",
             );
-            return;
+            return false;
         }
         let result = self
             .operations
@@ -43,8 +50,14 @@ impl App {
                 })
             });
         match result {
-            Ok(()) => self.pending_actions += 1,
-            Err(error) => self.show_notice("Action unavailable", &error),
+            Ok(()) => {
+                self.pending_actions += 1;
+                true
+            }
+            Err(error) => {
+                self.show_notice("Action unavailable", &error);
+                false
+            }
         }
     }
 
@@ -85,6 +98,10 @@ impl App {
             })) => {
                 self.worktree_pending = None;
                 self.on_worktree_added(&core, &path, machine);
+            }
+            Some(Ok(Outcome::WorktreeRemoveChecked { core })) => {
+                self.worktree_pending = None;
+                self.on_worktree_remove_checked(&core);
             }
             Some(Ok(Outcome::WorktreeRemoved { core })) => {
                 self.worktree_pending = None;
@@ -156,6 +173,8 @@ impl App {
             None => {
                 self.operations = None;
                 self.pending_actions = 0;
+                // No outcome will come for a worktree step in flight.
+                self.release_worktree_busy();
                 self.show_notice("Action failed", "The action worker stopped");
             }
             _ => {}

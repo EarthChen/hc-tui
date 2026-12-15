@@ -80,15 +80,47 @@ impl App {
             );
             return;
         }
-        self.worktree_pending = Some(WorktreePending::Prepare);
-        self.submit_action(Action::WorktreePrepare {
-            kind,
-            workspace_id: workspace_id.to_owned(),
-            machine: self.workspace_machine(workspace_id),
-            folder,
-            directory: self.shell.worktree_directory.clone(),
-            home: self.branch.home.clone(),
-        });
+        self.submit_worktree_step(
+            WorktreePending::Prepare,
+            Action::WorktreePrepare {
+                kind,
+                workspace_id: workspace_id.to_owned(),
+                machine: self.workspace_machine(workspace_id),
+                folder,
+                directory: self.shell.worktree_directory.clone(),
+                home: self.branch.home.clone(),
+            },
+        );
+    }
+
+    /// Submit one worktree step and mark it in flight. A refused submit
+    /// never produces an outcome, so the busy state clears at once —
+    /// otherwise the pending marker blocks every later worktree action
+    /// and the busy overlay swallows Esc.
+    pub(super) fn submit_worktree_step(
+        &mut self,
+        pending: WorktreePending,
+        action: Action,
+    ) -> bool {
+        self.worktree_pending = Some(pending);
+        let submitted = self.try_submit_action(action);
+        if !submitted {
+            self.release_worktree_busy();
+        }
+        submitted
+    }
+
+    /// Drop every in-flight worktree marker and reopen the overlay's
+    /// input: no outcome is coming for them.
+    pub(super) fn release_worktree_busy(&mut self) {
+        self.worktree_pending = None;
+        self.worktree_remove_wait = None;
+        match &mut self.worktree {
+            Some(WorktreeOverlay::Create(create)) => create.creating = false,
+            Some(WorktreeOverlay::Open(open)) => open.opening = false,
+            Some(WorktreeOverlay::Remove(remove)) => remove.removing = false,
+            None => {}
+        }
     }
 
     /// The folder the action starts from: the workspace's first
@@ -314,13 +346,15 @@ impl App {
             create.repo_root.clone(),
             create.checkout_path.clone(),
         );
-        self.worktree_pending = Some(WorktreePending::Add);
-        self.submit_action(Action::WorktreeAdd {
-            machine,
-            repo_root,
-            path,
-            branch,
-        });
+        self.submit_worktree_step(
+            WorktreePending::Add,
+            Action::WorktreeAdd {
+                machine,
+                repo_root,
+                path,
+                branch,
+            },
+        );
     }
 
     pub(super) fn submit_worktree_open(&mut self) {
