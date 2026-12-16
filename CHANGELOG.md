@@ -6,6 +6,10 @@ All notable changes to hc-tui are documented here. The format follows
 
 ## Unreleased
 
+### Fixed
+
+- Multi-machine sidebar scrolling now keeps a machine's heading visible when revealing its first workspace (so `Local` stays reachable by keyboard navigation) and brings trailing empty machines into view when revealing the last workspace.
+
 ## 0.1.37 — 2026-12-16
 
 ### Added
