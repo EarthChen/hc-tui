@@ -227,3 +227,18 @@ fn two_panes_keep_separate_images_with_the_same_program_id() {
     assert!(out.contains("d=I,i=10000"), "{out:?}");
     assert!(!out.contains("i=10001"), "{out:?}");
 }
+
+#[test]
+fn graphics_answers_are_cut_out_of_a_mixed_reply() {
+    let mixed = b"\x1b[?62;22c\x1b_Gi=31;OK\x1b\\\x1b[0n\x1b_Gi=32;EINVAL\x1b\\";
+    assert_eq!(
+        super::without_graphics_answers(mixed),
+        b"\x1b[?62;22c\x1b[0n"
+    );
+    assert_eq!(super::without_graphics_answers(b"abc"), b"abc");
+    // An answer cut short is kept: dropping it would swallow what follows.
+    assert_eq!(
+        super::without_graphics_answers(b"a\x1b_Gi=1;OK"),
+        b"a\x1b_Gi=1;OK"
+    );
+}

@@ -54,6 +54,29 @@ struct HostPlacement {
     shown: (Clipped, i32),
 }
 
+/// `bytes` without the kitty graphics answers (`ESC _ G … ESC \`) in it.
+/// Without `automatic_input`, answers travel as ordinary input; a graphics
+/// answer there would type itself into the program.
+pub(crate) fn without_graphics_answers(bytes: &[u8]) -> Vec<u8> {
+    const START: &[u8] = b"\x1b_G";
+    const END: &[u8] = b"\x1b\\";
+    let mut kept = Vec::with_capacity(bytes.len());
+    let mut rest = bytes;
+    while let Some(start) = find(rest, START) {
+        let Some(len) = find(&rest[start..], END) else {
+            break;
+        };
+        kept.extend_from_slice(&rest[..start]);
+        rest = &rest[start + len + END.len()..];
+    }
+    kept.extend_from_slice(rest);
+    kept
+}
+
+fn find(haystack: &[u8], needle: &[u8]) -> Option<usize> {
+    haystack.windows(needle.len()).position(|w| w == needle)
+}
+
 /// The placements a pane's VT shows now, ready for [`HostGraphics::encode`].
 /// A VT that cannot report them contributes none, so its images leave the
 /// screen rather than linger stale.

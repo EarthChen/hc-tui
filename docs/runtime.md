@@ -189,7 +189,8 @@ How it works:
 - The host terminal draws the pixels, so it must support kitty graphics (for example Ghostty and kitty). hc-tui does not
   probe for it. Host image ids start at 10000.
 - The program's answer to an image command travels to the core as an automatic reply, like any other terminal
-  answer: `AUTOMATIC_INPUT` when the core and the attach both negotiated it, ordinary input otherwise.
+  answer, as `AUTOMATIC_INPUT`. When the core or the attach did not negotiate it, the image answer is dropped
+  instead of being typed into the program as input; other answers still go out as ordinary input.
 - The setting applies to panes attached after it changes. A reload does not change a VT that already exists.
 
 Limits of this first version:

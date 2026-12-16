@@ -74,7 +74,14 @@ pub(crate) async fn writer_task(
             (Err(error), _) => Err(error),
             (Ok(()), Out::Input(bytes)) => attach.send_input(&bytes).await,
             (Ok(()), Out::Release(bytes)) => attach.send_release(&bytes).await,
-            (Ok(()), Out::Reply(bytes)) => attach.reply(&bytes).await,
+            (Ok(()), Out::Reply(bytes)) => {
+                let bytes = if attach.automatic_input() {
+                    bytes
+                } else {
+                    crate::kitty_graphics::without_graphics_answers(&bytes)
+                };
+                attach.reply(&bytes).await
+            }
             (Ok(()), Out::Resize(c, r)) => attach.resize(c, r).await,
             (Ok(()), Out::Focus(f)) => attach.focus(f).await,
             (Ok(()), Out::Facts(facts)) => attach.facts(&facts).await,
