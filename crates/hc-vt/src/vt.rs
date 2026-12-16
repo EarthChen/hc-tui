@@ -394,7 +394,13 @@ impl Vt {
     /// With kitty graphics enabled the terminal's pixel geometry follows,
     /// so image placements scale by the same cell size.
     pub fn set_cell_px(&mut self, width: u32, height: u32) {
-        self.hooks.cell = (width.max(1), height.max(1));
+        let cell = (width.max(1), height.max(1));
+        // The resize below ends synchronized output and may emit an in-band
+        // size report, so an unchanged pitch must not reach it.
+        if self.hooks.cell == cell {
+            return;
+        }
+        self.hooks.cell = cell;
         if self.kitty_graphics {
             // A failed resize keeps the old pixel geometry; placements then
             // scale by the old pitch until the next successful call.

@@ -136,6 +136,19 @@ fn placement_size_follows_the_host_cell_size() {
 }
 
 #[test]
+fn an_unchanged_cell_pitch_leaves_synchronized_output_alone() {
+    let mut vt = graphics_vt();
+    vt.set_cell_px(10, 20);
+    vt.feed(b"\x1b[?2026h");
+    // A palette-only host refresh repeats the pitch it already has.
+    vt.set_cell_px(10, 20);
+    vt.take_replies().unwrap();
+    vt.feed(b"\x1b[?2026$p");
+    let reply = String::from_utf8(vt.take_replies().unwrap()).unwrap();
+    assert_eq!(reply, "\x1b[?2026;1$y");
+}
+
+#[test]
 fn image_info_reports_size_and_generation_without_copying_pixels() {
     let mut vt = graphics_vt();
     draw_at_top(&mut vt);
