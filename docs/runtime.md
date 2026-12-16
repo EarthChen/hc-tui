@@ -225,6 +225,10 @@ Limits of this first version:
 - **Same-id placements.** The VT reports a program's anonymous and explicit placements of one image through one id
   space. hc-tui tells apart the ones that collide by their position; one that moves past a same-id sibling is placed
   again once.
+- **Equal `z`.** libghostty yields placements in hash order of their image ids. hc-tui gives host ids in that order,
+  so two overlapping placements with the same `z` can stack differently from the program's own image ids.
+- **In-flight upload size.** libghostty-vt exposes no limit for the chunks of one upload while they accumulate, nor for
+  the number of placements. The 64 MiB limit applies once an image is stored.
 - Scrolling an image out of view frees its upload; scrolling back sends it again.
 
 ## Diagnostics snapshot
