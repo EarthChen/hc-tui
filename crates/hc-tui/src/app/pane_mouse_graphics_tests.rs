@@ -153,6 +153,17 @@ async fn a_pane_image_is_uploaded_and_placed_at_the_pane_once() {
 }
 
 #[tokio::test]
+async fn a_remote_machines_pane_shows_its_image_like_a_local_one() {
+    // The picture arrives in the pane's output stream, so where the
+    // program runs does not matter; only the host terminal draws it.
+    let mut app = app(&["host-a/t1"], true);
+    let mut term = term();
+    let out = frame(&mut app, &mut term);
+    assert!(out.contains("a=t,t=d,f=32"), "{out:?}");
+    assert!(out.contains("a=p,i=10000,"), "{out:?}");
+}
+
+#[tokio::test]
 async fn nothing_is_drawn_unless_the_setting_is_on() {
     let mut app = app(&["t1"], false);
     let mut term = term();
@@ -189,17 +200,37 @@ async fn scrolling_the_program_moves_the_placement_and_then_removes_it() {
 }
 
 #[tokio::test]
-async fn a_host_clear_sends_the_images_again() {
+async fn a_host_clear_frees_the_old_images_and_sends_them_again() {
     let mut app = app(&["t1"], true);
     let mut term = term();
     frame(&mut app, &mut term);
 
-    // A resize clears the host screen, which drops its images.
+    // A resize clears the host screen. Some hosts keep their stored images
+    // through a clear, so the old upload is freed before the new one.
     term.backend_mut().inner.resize(100, 30);
     let out = frame(&mut app, &mut term);
-    assert!(out.contains("a=t,t=d,f=32"), "{out:?}");
-    assert!(out.contains("a=p,"), "{out:?}");
-    assert!(!out.contains("a=d,"), "nothing left to delete: {out:?}");
+    assert!(
+        out.starts_with("\x1b_Ga=d,d=I,i=10000,q=2;\x1b\\\x1b_Ga=t,t=d,f=32,s=2,v=2,i=10001"),
+        "{out:?}"
+    );
+    assert!(out.contains("a=p,i=10001,"), "{out:?}");
+}
+
+#[tokio::test]
+async fn the_machine_placeholder_hides_a_retained_image() {
+    let mut app = app(&["t1"], true);
+    let mut term = term();
+    frame(&mut app, &mut term);
+
+    // The active machine goes away; its panes keep their VTs.
+    app.projection.active_endpoint_id =
+        crate::chrome::snapshot::ClientEndpointId::Remote("host-a".into());
+    assert!(crate::app::notices::machine_placeholder_shows(&app));
+    let out = frame(&mut app, &mut term);
+    assert_eq!(
+        out,
+        "\x1b_Ga=d,d=i,i=10000,p=1,q=2;\x1b\\\x1b_Ga=d,d=I,i=10000,q=2;\x1b\\"
+    );
 }
 
 #[tokio::test]

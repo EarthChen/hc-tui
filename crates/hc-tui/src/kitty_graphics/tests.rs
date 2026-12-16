@@ -52,6 +52,7 @@ fn wanted(pane: &str, generation: u64, placement: KittyPlacement) -> Wanted {
         cell: (10, 20),
         image: image(placement.image_id, generation),
         placement,
+        duplicate: 0,
     }
 }
 
@@ -187,19 +188,20 @@ fn placements_outside_the_pane_draw_nothing() {
 }
 
 #[test]
-fn a_host_that_lost_its_screen_gets_everything_again() {
+fn a_cleared_host_screen_frees_its_images_and_gets_everything_again() {
     let mut host = HostGraphics::default();
     let frame = [wanted("p1", 1, placement(2, 1))];
     host.encode(&frame, &mut load);
-    // A full clear of the host screen drops images and placements.
-    host.forget_host_state();
+    // A full clear drops images on some hosts and keeps them on others, so
+    // the old upload is freed (a silent no-op where the host dropped it).
+    let freed = text(host.release_all());
+    assert_eq!(freed, "\x1b_Ga=d,d=I,i=10000,q=2;\x1b\\");
     let out = text(host.encode(&frame, &mut load));
-    assert!(out.contains("a=t,t=d,f=32"), "{out:?}");
-    assert!(out.contains("a=p,"), "{out:?}");
-    assert!(
-        !out.contains("a=d"),
-        "nothing to delete on a cleared host: {out:?}"
-    );
+    assert!(out.contains("i=10001,q=2,m=0"), "{out:?}");
+    assert!(out.contains("a=p,i=10001"), "{out:?}");
+    assert!(!out.contains("a=d"), "{out:?}");
+    // Nothing is left to free twice.
+    assert!(HostGraphics::default().release_all().is_empty());
 }
 
 #[test]
@@ -241,4 +243,34 @@ fn graphics_answers_are_cut_out_of_a_mixed_reply() {
         super::without_graphics_answers(b"a\x1b_Gi=1;OK"),
         b"a\x1b_Gi=1;OK"
     );
+}
+
+#[test]
+fn anonymous_and_explicit_placements_of_one_image_all_reach_the_host() {
+    // The VT numbers a program's anonymous placements and its explicit ones
+    // from the same counter, so these three report ids that collide.
+    let mut vt = hc_vt::Vt::new(80, 24, 0);
+    vt.enable_kitty_graphics().unwrap();
+    vt.feed(b"\x1b_Ga=T,f=32,s=2,v=2,i=7,c=4,r=2,q=2;/wAA/wD/AP8AAP///////w==\x1b\\");
+    vt.feed(b"\x1b[5;1H\x1b_Ga=p,i=7,c=4,r=2,q=2\x1b\\");
+    vt.feed(b"\x1b[9;1H\x1b_Ga=p,i=7,p=1,c=4,r=2,q=2\x1b\\");
+    let mut frame = Vec::new();
+    super::collect(&mut frame, "p1", AREA, &vt);
+    assert_eq!(frame.len(), 3);
+    assert!(
+        frame.iter().any(|w| w.duplicate > 0),
+        "the VT must report a colliding id for this test to mean anything"
+    );
+    let ids: std::collections::HashSet<_> = frame
+        .iter()
+        .map(|w| (w.placement.placement_id, w.duplicate))
+        .collect();
+    assert_eq!(ids.len(), 3, "each placement needs its own key: {ids:?}");
+
+    let mut host = HostGraphics::default();
+    let mut load_from_vt = |w: &Wanted| vt.kitty_image(w.image.id);
+    let out = text(host.encode(&frame, &mut load_from_vt));
+    assert_eq!(out.matches("a=p,").count(), 3, "{out:?}");
+    // The frame is the same next time: nothing thrashes.
+    assert!(host.encode(&frame, &mut load_from_vt).is_empty());
 }

@@ -35,10 +35,14 @@ pub(crate) struct Wanted {
     pub cell: (u32, u32),
     pub image: KittyImageInfo,
     pub placement: KittyPlacement,
+    /// The VT reports a program's anonymous placements and its explicit
+    /// ones through one id space, so two placements of an image can share
+    /// an id. This numbers the placements that share one, from 0.
+    pub duplicate: u32,
 }
 
 type ImageKey = (String, u32);
-type PlacementKey = (String, u32, u32);
+type PlacementKey = (String, u32, u32, u32);
 
 #[derive(Debug)]
 struct HostImage {
@@ -84,7 +88,8 @@ pub(crate) fn collect(out: &mut Vec<Wanted>, pane: &str, area: Rect, vt: &hc_vt:
     let Ok(placements) = vt.kitty_placements() else {
         return;
     };
-    for placement in placements {
+    let duplicates = duplicate_numbers(&placements);
+    for (placement, duplicate) in placements.into_iter().zip(duplicates) {
         let Some(image) = vt.kitty_image_info(placement.image_id) else {
             continue;
         };
@@ -94,8 +99,45 @@ pub(crate) fn collect(out: &mut Vec<Wanted>, pane: &str, area: Rect, vt: &hc_vt:
             cell: vt.cell_px(),
             image,
             placement,
+            duplicate,
         });
     }
+}
+
+/// For each placement, its number among the placements with the same image
+/// and placement id. The VT does not say which is which, so they are
+/// numbered by geometry: a placement keeps its number until it moves.
+///
+/// ceiling: a placement that moves past a same-id sibling swaps numbers with
+/// it and costs one extra `place` command.
+fn duplicate_numbers(placements: &[KittyPlacement]) -> Vec<u32> {
+    let mut order: Vec<usize> = (0..placements.len()).collect();
+    order.sort_by_key(|&at| {
+        let p = &placements[at];
+        (
+            p.image_id,
+            p.placement_id,
+            p.z,
+            p.row,
+            p.col,
+            p.cols,
+            p.rows,
+            p.x_offset,
+            p.y_offset,
+            p.source_x,
+            p.source_y,
+        )
+    });
+    let mut numbers = vec![0; placements.len()];
+    let mut previous: Option<(u32, u32)> = None;
+    let mut next = 0;
+    for at in order {
+        let id = (placements[at].image_id, placements[at].placement_id);
+        next = if previous == Some(id) { next + 1 } else { 0 };
+        previous = Some(id);
+        numbers[at] = next;
+    }
+    numbers
 }
 
 /// What the host terminal holds for us, and the commands to bring it in
@@ -130,11 +172,20 @@ impl HostGraphics {
         out
     }
 
-    /// The host terminal dropped its images and placements, for example
-    /// after a full screen clear: send everything again.
-    pub(crate) fn forget_host_state(&mut self) {
+    /// Commands that free every image this client uploaded, then forget
+    /// them. A full screen clear drops images on some hosts and keeps them
+    /// on others; a delete of an image the host already dropped is silent,
+    /// so this is safe either way. The next frame sends everything again.
+    /// Also the teardown call: leaving the alternate screen does not free
+    /// the images.
+    pub(crate) fn release_all(&mut self) -> Vec<u8> {
+        let mut out = Vec::new();
+        for image in self.images.values() {
+            encode::delete_image(&mut out, image.host_id);
+        }
         self.images.clear();
         self.placements.clear();
+        out
     }
 
     fn delete_gone(&mut self, visible: &[(&Wanted, Clipped)], out: &mut Vec<u8>) {
@@ -209,7 +260,7 @@ impl HostGraphics {
             encode::delete_image(out, held.host_id);
             self.images.remove(&key);
             self.placements
-                .retain(|(pane, image, _), _| (pane, image) != (&key.0, &key.1));
+                .retain(|(pane, image, ..), _| (pane, image) != (&key.0, &key.1));
         }
         let pixels = load(wanted)?;
         self.next_image = self.next_image.max(FIRST_HOST_IMAGE_ID - 1) + 1;
@@ -242,5 +293,6 @@ fn placement_key(wanted: &Wanted) -> PlacementKey {
         wanted.pane.clone(),
         wanted.image.id,
         wanted.placement.placement_id,
+        wanted.duplicate,
     )
 }

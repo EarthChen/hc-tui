@@ -151,21 +151,31 @@ impl App {
     /// The kitty graphics commands that bring the host's images in line
     /// with the composed frame. `host_cleared` is true when the frame
     /// clears the host screen, which drops its images.
-    fn frame_graphics(&mut self, host_cleared: bool) -> Vec<u8> {
+    pub(super) fn frame_graphics(&mut self, host_cleared: bool) -> Vec<u8> {
         let mut graphics = std::mem::take(&mut self.graphics);
-        if host_cleared {
-            graphics.forget_host_state();
-        }
+        let mut commands = if host_cleared {
+            graphics.release_all()
+        } else {
+            Vec::new()
+        };
         let wanted = std::mem::take(&mut self.graphics_frame);
-        let commands = graphics.encode(&wanted, &mut |want| {
+        commands.extend(graphics.encode(&wanted, &mut |want| {
             let vt = self.displayed_pane(&want.pane)?.vt_ref()?;
             // The program may have replaced the picture since this frame
             // read its details: wait for the next frame.
             vt.kitty_image(want.image.id)
                 .filter(|image| image.info == want.image)
-        });
+        }));
         self.graphics = graphics;
         commands
+    }
+
+    /// Frees the images this client uploaded to the host terminal.
+    pub(super) fn release_host_images(&mut self) {
+        let images = self.graphics.release_all();
+        if !images.is_empty() {
+            let _ = (self.host_control)(&images);
+        }
     }
 
     /// Resolves the frame's cursor wish into the host-cursor state the
@@ -398,6 +408,9 @@ impl App {
         // The source server drains delivered presses on detach, independently
         // of client leases subsequently consumed by UI bindings.
         self.release_pane_mouse();
+        // The host keeps uploaded images after this client leaves its
+        // alternate screen: free them while the terminal is still ours.
+        self.release_host_images();
         self.pane_rx.close();
         self.shutdown_panes().await;
         Ok(())
