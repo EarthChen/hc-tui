@@ -39,6 +39,15 @@ async fn leaving_frees_the_images_the_host_still_holds() {
 }
 
 #[tokio::test]
+async fn an_app_dropped_without_a_clean_exit_still_frees_the_images() {
+    let (app, sent) = app_with_host_image();
+    // An error out of `run`, or a panic, leaves the app to its destructor.
+    drop(app);
+    let sent = String::from_utf8(sent.lock().unwrap().clone()).unwrap();
+    assert_eq!(sent, "\x1b_Ga=d,d=I,i=10000,q=2;\x1b\\");
+}
+
+#[tokio::test]
 async fn a_cleared_host_screen_frees_old_images_before_drawing_new_ones() {
     let (mut app, _sent) = app_with_host_image();
     let commands = String::from_utf8(app.frame_graphics(true)).unwrap();
