@@ -6,6 +6,10 @@ All notable changes to hc-tui are documented here. The format follows
 
 ## Unreleased
 
+### Added
+
+- Pane and popup OSC 8 hyperlinks are now forwarded to the host terminal (`\x1b]8;;<uri>\x1b\\`), and `Ctrl+Click` (or `Super+Click`) opens `http://` and `https://` links under the cursor directly via `xdg-open` / `open` (checking OSC 8 links first, including wide CJK glyphs, and falling back to plain-text wrapped URLs).
+
 ## 0.1.38 — 2026-12-16
 
 ### Added

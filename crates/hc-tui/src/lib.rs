@@ -18,6 +18,7 @@ pub(crate) mod copy_window;
 pub mod core_start;
 pub mod diag;
 pub mod host;
+pub(crate) mod hyperlinks;
 pub mod input;
 pub mod preferences;
 pub mod project;

@@ -110,9 +110,28 @@ impl App {
             let mut frame = term.get_frame();
             draw::draw(self, &mut frame, now);
         }
+        let frame_links = std::mem::take(&mut self.frame_hyperlinks);
+        if term.backend().clear_owed() {
+            self.emitted_hyperlinks.clear();
+        }
+        let link_repaints: Vec<(u16, u16, ratatui::buffer::Cell)> = {
+            let buf = term.current_buffer_mut();
+            frame_links
+                .changed_coords(&self.emitted_hyperlinks)
+                .into_iter()
+                .filter_map(|(x, y)| {
+                    let cell = buf.cell((x, y))?;
+                    (cell.diff_option != ratatui::buffer::CellDiffOption::Skip)
+                        .then(|| (x, y, cell.clone()))
+                })
+                .collect()
+        };
+        term.backend_mut()
+            .set_frame_hyperlinks(frame_links.clone(), link_repaints);
         term.backend_mut()
             .set_frame_cursor(self.resolve_host_cursor());
         term.apply_buffer_with_cursor(None)?;
+        self.emitted_hyperlinks = frame_links;
         if term.backend().emitted() {
             self.sched.drew(now);
             self.probe

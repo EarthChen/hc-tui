@@ -292,3 +292,86 @@ fn cell_output_failure_is_reported_to_the_terminal_guard_caller() {
         io::ErrorKind::BrokenPipe
     );
 }
+
+#[test]
+fn hyperlinks_wrap_cells_in_osc8_and_close_before_cursor() {
+    let mut bytes = Vec::new();
+    let mut cells = Vec::new();
+    for ch in ["a", "b", "c", "d"] {
+        let mut cell = Cell::default();
+        cell.set_symbol(ch);
+        cells.push(cell);
+    }
+    let mut links = crate::hyperlinks::ScreenHyperlinks::default();
+    links.insert_span(
+        ratatui::layout::Rect::new(0, 0, 4, 1),
+        &hc_vt::ViewportHyperlink {
+            row: 0,
+            start_col: 1,
+            end_col: 3,
+            uri: "https://example.com/doc".into(),
+        },
+    );
+    {
+        let mut backend = AnsiBackend::new(&mut bytes);
+        backend.set_frame_hyperlinks(links, Vec::new());
+        backend
+            .draw(cells.iter().enumerate().map(|(x, c)| (x as u16, 0, c)))
+            .unwrap();
+        backend.set_frame_cursor(cursor(0, 1, false));
+        Backend::flush(&mut backend).unwrap();
+    }
+    let mut vt = hc_vt::Vt::new(10, 2, 0);
+    vt.feed(&bytes);
+    assert_eq!(vt.hyperlink_at_viewport(0, 0), None);
+    assert_eq!(
+        vt.hyperlink_at_viewport(1, 0).as_deref(),
+        Some("https://example.com/doc")
+    );
+    assert_eq!(
+        vt.hyperlink_at_viewport(2, 0).as_deref(),
+        Some("https://example.com/doc")
+    );
+    assert_eq!(vt.hyperlink_at_viewport(3, 0), None);
+}
+
+#[test]
+fn hyperlink_only_change_repaints_the_cell_with_updated_osc8() {
+    let mut bytes = Vec::new();
+    let mut cell = Cell::default();
+    cell.set_symbol("X");
+    {
+        let mut backend = AnsiBackend::new(&mut bytes);
+        let mut links = crate::hyperlinks::ScreenHyperlinks::default();
+        links.insert_span(
+            ratatui::layout::Rect::new(0, 0, 4, 1),
+            &hc_vt::ViewportHyperlink {
+                row: 0,
+                start_col: 0,
+                end_col: 1,
+                uri: "https://one.example".into(),
+            },
+        );
+        backend.set_frame_hyperlinks(links, Vec::new());
+        backend.draw(std::iter::once((0, 0, &cell))).unwrap();
+        backend.set_frame_cursor(cursor(0, 1, false));
+        Backend::flush(&mut backend).unwrap();
+        backend.out.clear();
+
+        // Next frame has identical text/style (empty ratatui diff) but
+        // removes the hyperlink via `link_repaints`.
+        backend.set_frame_hyperlinks(
+            crate::hyperlinks::ScreenHyperlinks::default(),
+            vec![(0, 0, cell.clone())],
+        );
+        backend
+            .draw(std::iter::empty::<(u16, u16, &Cell)>())
+            .unwrap();
+        backend.set_frame_cursor(cursor(0, 1, false));
+        Backend::flush(&mut backend).unwrap();
+        assert!(backend.emitted());
+    }
+    let s = String::from_utf8_lossy(&bytes);
+    assert!(s.contains("\x1b[1;1H") && s.contains("X"), "{s:?}");
+    assert!(!s.contains("https://one.example"), "{s:?}");
+}

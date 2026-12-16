@@ -37,6 +37,20 @@ pub trait FrameCursor {
     /// The cursor the upcoming buffer apply should end at. The app sets
     /// it between composing the frame and applying the buffer.
     fn set_frame_cursor(&mut self, _cursor: HostCursor) {}
+    /// Whether the upcoming frame owes a full host screen clear (`2J`),
+    /// which also clears host-side OSC 8 state.
+    fn clear_owed(&self) -> bool {
+        false
+    }
+    /// Screen-space OSC 8 hyperlinks for the upcoming frame, paired with
+    /// composed cells whose hyperlink URI changed since the last frame
+    /// (in case ratatui's text/style diff skips them).
+    fn set_frame_hyperlinks(
+        &mut self,
+        _links: crate::hyperlinks::ScreenHyperlinks,
+        _repaints: Vec<(u16, u16, Cell)>,
+    ) {
+    }
     /// Whether the most recent `Backend::flush` wrote frame bytes.
     /// Defaults to `true` so non-ANSI backends keep counting draws.
     fn emitted(&self) -> bool {
@@ -89,6 +103,11 @@ pub struct AnsiBackend<W: Write> {
     emitted_cursor: Option<HostCursor>,
     /// Whether the last `flush` wrote bytes.
     emitted: bool,
+    /// OSC 8 hyperlinks for the current frame.
+    pending_links: crate::hyperlinks::ScreenHyperlinks,
+    /// Cells whose hyperlink changed since the last frame, sorted by `(y, x)`,
+    /// emitted if ratatui's own cell diff did not already repaint them.
+    link_repaints: Vec<(u16, u16, Cell)>,
 }
 
 impl<W: Write> AnsiBackend<W> {
@@ -103,13 +122,31 @@ impl<W: Write> AnsiBackend<W> {
             cursor: None,
             emitted_cursor: None,
             emitted: false,
+            pending_links: crate::hyperlinks::ScreenHyperlinks::default(),
+            link_repaints: Vec::new(),
         }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn out_mut(&mut self) -> &mut W {
+        &mut self.out
     }
 }
 
 impl<W: Write> FrameCursor for AnsiBackend<W> {
     fn set_frame_cursor(&mut self, cursor: HostCursor) {
         self.cursor = Some(cursor);
+    }
+    fn clear_owed(&self) -> bool {
+        self.pending_clear
+    }
+    fn set_frame_hyperlinks(
+        &mut self,
+        links: crate::hyperlinks::ScreenHyperlinks,
+        repaints: Vec<(u16, u16, Cell)>,
+    ) {
+        self.pending_links = links;
+        self.link_repaints = repaints;
     }
     fn emitted(&self) -> bool {
         self.emitted
@@ -137,28 +174,58 @@ impl<W: Write> Backend for AnsiBackend<W> {
         self.styled = false;
         let mut next = None;
         let mut last_style = None;
+        let mut active_link: Option<&str> = None;
+        let links_active = !self.pending_links.is_empty() || !self.link_repaints.is_empty();
+        let mut painted_repaints = if self.link_repaints.is_empty() {
+            Vec::new()
+        } else {
+            vec![false; self.link_repaints.len()]
+        };
         for (x, y, cell) in content {
             if cell.diff_option == ratatui::buffer::CellDiffOption::Skip {
                 continue;
             }
-            if next != Some((x, y)) {
-                let _ = write!(&mut self.frame, "\x1b[{};{}H", y + 1, x + 1);
+            if !painted_repaints.is_empty()
+                && let Ok(idx) = self
+                    .link_repaints
+                    .binary_search_by_key(&(y, x), |&(rx, ry, _)| (ry, rx))
+            {
+                painted_repaints[idx] = true;
             }
-            let style = (
-                style::color_to_u32(cell.fg),
-                style::color_to_u32(cell.bg),
-                cell.modifier.bits(),
+            write_cell(
+                &mut self.frame,
+                &mut self.cells,
+                &mut self.styled,
+                &mut next,
+                &mut last_style,
+                &mut active_link,
+                links_active
+                    .then(|| self.pending_links.uri_at(x, y))
+                    .flatten(),
+                x,
+                y,
+                cell,
             );
-            if last_style != Some(style) {
-                let _ = self
-                    .frame
-                    .write_all(style::build_sgr(style.0, style.1, style.2).as_bytes());
-                self.styled = true;
-                last_style = Some(style);
+        }
+        for (idx, &(x, y, ref cell)) in self.link_repaints.iter().enumerate() {
+            if painted_repaints[idx] || cell.diff_option == ratatui::buffer::CellDiffOption::Skip {
+                continue;
             }
-            let _ = self.frame.write_all(cell.symbol().as_bytes());
-            self.cells += 1;
-            next = Some((x.saturating_add(cell.symbol().width() as u16), y));
+            write_cell(
+                &mut self.frame,
+                &mut self.cells,
+                &mut self.styled,
+                &mut next,
+                &mut last_style,
+                &mut active_link,
+                self.pending_links.uri_at(x, y),
+                x,
+                y,
+                cell,
+            );
+        }
+        if active_link.is_some() {
+            self.frame.extend_from_slice(b"\x1b]8;;\x1b\\");
         }
         if self.styled {
             self.frame.extend_from_slice(b"\x1b[0m");
@@ -225,6 +292,8 @@ impl<W: Write> Backend for AnsiBackend<W> {
         })
     }
     fn flush(&mut self) -> io::Result<()> {
+        self.pending_links.clear();
+        self.link_repaints.clear();
         let Some(cursor) = self.cursor.take() else {
             // No frame in flight (e.g. Terminal drop): nothing buffered.
             self.emitted = false;
@@ -257,6 +326,45 @@ impl<W: Write> Backend for AnsiBackend<W> {
         self.emitted = true;
         Ok(())
     }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn write_cell<'a>(
+    frame: &mut Vec<u8>,
+    cells: &mut usize,
+    styled: &mut bool,
+    next: &mut Option<(u16, u16)>,
+    last_style: &mut Option<(u32, u32, u16)>,
+    active_link: &mut Option<&'a str>,
+    link: Option<&'a str>,
+    x: u16,
+    y: u16,
+    cell: &Cell,
+) {
+    if *next != Some((x, y)) {
+        let _ = write!(frame, "\x1b[{};{}H", y + 1, x + 1);
+    }
+    if *active_link != link {
+        if let Some(uri) = link {
+            let _ = write!(frame, "\x1b]8;;{uri}\x1b\\");
+        } else {
+            frame.extend_from_slice(b"\x1b]8;;\x1b\\");
+        }
+        *active_link = link;
+    }
+    let style = (
+        style::color_to_u32(cell.fg),
+        style::color_to_u32(cell.bg),
+        cell.modifier.bits(),
+    );
+    if *last_style != Some(style) {
+        let _ = frame.write_all(style::build_sgr(style.0, style.1, style.2).as_bytes());
+        *styled = true;
+        *last_style = Some(style);
+    }
+    let _ = frame.write_all(cell.symbol().as_bytes());
+    *cells += 1;
+    *next = Some((x.saturating_add(cell.symbol().width() as u16), y));
 }
 
 #[cfg(test)]

@@ -164,6 +164,21 @@ impl App {
                 return true;
             }
         }
+        if is_link_activation_press(mouse)
+            && let Some(url) = self
+                .displayed_pane(&hit.pane_id)
+                .and_then(|p| p.vt_ref())
+                .and_then(|vt| {
+                    crate::hyperlinks::resolve_pane_url(
+                        vt,
+                        mouse.col.saturating_sub(hit.inner_rect.x),
+                        mouse.row.saturating_sub(hit.inner_rect.y),
+                    )
+                })
+        {
+            self.open_resolved_url(&url);
+            return true;
+        }
         match mouse.kind {
             // `Down(Right)` never reaches here — handled above.
             // Exact `Mods::SHIFT` + left-press is the local-selection escape
@@ -273,6 +288,17 @@ impl App {
             self.host_mouse_pixels = None;
         }
     }
+
+    pub(super) fn open_resolved_url(&mut self, url: &str) {
+        if let Err(error) = (self.open_url)(url) {
+            self.show_notice("Open link failed", &error);
+        }
+    }
+}
+
+pub(super) fn is_link_activation_press(mouse: MouseInput) -> bool {
+    mouse.kind == MouseEventKind::Down(MouseButton::Left)
+        && (mouse.mods == Mods::CTRL || mouse.mods == Mods::SUPER)
 }
 
 fn is_local_selection_press(mouse: MouseInput) -> bool {

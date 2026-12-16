@@ -361,6 +361,14 @@ pub struct App {
     image_read_replay: bool,
     /// Last frame's clickable rects.
     pub(crate) hit_map: ShellHitMap,
+    /// OSC 8 hyperlinks composed during the latest `draw`, handed to the
+    /// backend before `apply_buffer_with_cursor`.
+    frame_hyperlinks: crate::hyperlinks::ScreenHyperlinks,
+    /// OSC 8 hyperlinks currently emitted on the host screen, used to
+    /// repaint cells whose hyperlink changed without text/style changes.
+    emitted_hyperlinks: crate::hyperlinks::ScreenHyperlinks,
+    /// URL opener invoked on `Ctrl+Click` — injectable for tests.
+    open_url: crate::hyperlinks::UrlOpener,
     /// The host reports every key as an escape code — the reference's
     /// `keyboard_report_all_active`, upgraded while the pane negotiates
     /// report-all or a binding mode for IME/text commits.
