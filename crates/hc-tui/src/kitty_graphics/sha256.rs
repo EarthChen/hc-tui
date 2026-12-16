@@ -18,31 +18,30 @@ const INITIAL_STATE: [u32; 8] = [
 
 pub(super) fn digest(data: &[u8]) -> [u8; 32] {
     let mut state = INITIAL_STATE;
-    let mut chunks = data.chunks_exact(64);
-    for block in &mut chunks {
+    let (blocks, rem) = data.as_chunks::<64>();
+    for block in blocks {
         compress(&mut state, block);
     }
-    let rem = chunks.remainder();
     let mut tail = [0u8; 128];
     tail[..rem.len()].copy_from_slice(rem);
     tail[rem.len()] = 0x80;
     let bit_len = (data.len() as u64).wrapping_mul(8);
     let total_tail = if rem.len() < 56 { 64 } else { 128 };
     tail[total_tail - 8..total_tail].copy_from_slice(&bit_len.to_be_bytes());
-    for block in tail[..total_tail].chunks_exact(64) {
+    for block in tail[..total_tail].as_chunks::<64>().0 {
         compress(&mut state, block);
     }
     let mut out = [0u8; 32];
-    for (word, slot) in state.iter().zip(out.chunks_exact_mut(4)) {
-        slot.copy_from_slice(&word.to_be_bytes());
+    for (word, slot) in state.iter().zip(out.as_chunks_mut::<4>().0) {
+        *slot = word.to_be_bytes();
     }
     out
 }
 
-fn compress(state: &mut [u32; 8], block: &[u8]) {
+fn compress(state: &mut [u32; 8], block: &[u8; 64]) {
     let mut w = [0u32; 64];
-    for (i, chunk) in block.chunks_exact(4).enumerate() {
-        w[i] = u32::from_be_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]);
+    for (i, chunk) in block.as_chunks::<4>().0.iter().enumerate() {
+        w[i] = u32::from_be_bytes(*chunk);
     }
     for i in 16..64 {
         let s0 = w[i - 15].rotate_right(7) ^ w[i - 15].rotate_right(18) ^ (w[i - 15] >> 3);
