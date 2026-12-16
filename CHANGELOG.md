@@ -6,6 +6,8 @@ All notable changes to hc-tui are documented here. The format follows
 
 ## Unreleased
 
+## 0.1.38 — 2026-12-16
+
 ### Added
 
 - Collapsed machine sections in the sidebar now persist per endpoint under `$XDG_STATE_HOME/hc-tui/client-shell/`, matching the official Herdr app.
