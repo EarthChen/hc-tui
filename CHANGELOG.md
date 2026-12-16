@@ -6,9 +6,19 @@ All notable changes to hc-tui are documented here. The format follows
 
 ## Unreleased
 
+## 0.1.41 — 2026-12-17
+
 ### Added
 
-- `hc-tui --skill` prints an Agent Skill manual for coding agents that run in an hc terminal: what hc-tui is, which commands are safe, where a terminal is placed, how to run a team of agents in one space with a worktree each, and how to change the config. It never connects to a core. The same file, `skills/hc-tui/SKILL.md`, is the installable skill (#154).
+- `hc-tui --skill` prints an Agent Skill manual for coding agents that run in an hc terminal: what hc-tui is, which commands are safe, where a terminal is placed, how to run a team of agents in one space with a worktree each, and how to change the config. It never connects to a core. The same file, `skills/hc-tui/SKILL.md`, is the installable skill (#154, #155).
+
+### Fixed
+
+- Scrolling and two-finger trackpad input in panes showing inline Kitty graphics no longer stall or lag:
+  - Large RGB/RGBA host image uploads (>= 16 KiB) now compress with zlib (`o=z`) when smaller than raw, write APC chunks directly without per-chunk allocations, read borrowed libghostty pixels without extra copies, and release oversized frame buffers after flush.
+  - Up to 16 off-screen images (64 MiB decoded) stay cached in a bounded host LRU so scrolling an image out and back reuses its upload without retransmitting pixels, while identical pixel re-uploads are deduplicated by a 256-bit SHA-256 content digest.
+  - Synchronized output (`?2026h`…`?2026l`) scans incrementally in linear time, raises its hold cap to 16 MiB on graphics-enabled panes so image redraws land atomically, and avoids marking the redraw scheduler dirty while DATA chunks are still held.
+  - Pass-through mouse moves and wheel ticks over tracking panes (`?1003`/`?1006`) no longer trigger redundant client redraws; consecutive moves/wheels batch within 1 ms while preserving every report verbatim, and coalesced `WriterProgress` wakes plus bounded pane-event fairness slices keep child output responsive during continuous swipes.
 
 ## 0.1.40 — 2026-12-16
 
