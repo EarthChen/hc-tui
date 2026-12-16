@@ -9,6 +9,9 @@ const WARM_PREFIX: &[u8] = b"\x18\x1b[!p\x1b[H\x1b[2J";
 /// A 2x2 RGBA image shown over 4x2 cells at the cursor.
 const IMAGE: &[u8] = b"\x1b_Ga=T,f=32,s=2,v=2,i=7,c=4,r=2,q=2;/wAA/wD/AP8AAP///////w==\x1b\\";
 
+/// The same image uploaded but not shown.
+const UPLOADED_ONLY: &[u8] = b"\x1b_Ga=t,f=32,s=2,v=2,i=7,q=2;/wAA/wD/AP8AAP///////w==\x1b\\";
+
 /// Paints `screen` on an active pane with images on, hands its VT to an
 /// observer, and returns the observer once its warm attach is live.
 async fn warm_observer(
@@ -26,7 +29,7 @@ async fn warm_observer(
     step(&mut active, &mut rx).await;
     paint(&mut active, &mut rx, &mut core, b"first screen").await;
     raw_paint(&mut active, &mut rx, &mut core, screen).await;
-    assert_eq!(active.vt().unwrap().kitty_placements().unwrap().len(), 1);
+    assert!(active.vt().unwrap().kitty_image(7).is_some());
 
     let retained = active.take_retained().expect("a screen to hand over");
     let (mut observer, mut orx, mut oaccept) = rig();
@@ -42,6 +45,12 @@ async fn warm_observer(
         .await;
     step_until_live(&mut observer, &mut orx).await;
     (observer, orx, ocore, oaccept)
+}
+
+fn warm_replay(text: &str) -> Vec<u8> {
+    let mut replay = WARM_PREFIX.to_vec();
+    replay.extend_from_slice(text.as_bytes());
+    replay
 }
 
 fn placements(pane: &mut Pane) -> usize {
@@ -84,4 +93,72 @@ async fn an_erase_the_program_sends_after_the_replay_still_clears_images() {
     raw_paint(&mut observer, &mut rx, &mut core, b"\x1b[H\x1b[2J").await;
 
     assert_eq!(placements(&mut observer), 0);
+}
+
+#[tokio::test]
+async fn a_warm_repaint_keeps_an_image_that_was_uploaded_but_not_shown() {
+    let (mut observer, mut rx, mut core, _accept) = warm_observer(UPLOADED_ONLY).await;
+    assert_eq!(placements(&mut observer), 0);
+    let mut replay = WARM_PREFIX.to_vec();
+    replay.extend_from_slice(b"warm screen");
+    paint(&mut observer, &mut rx, &mut core, &replay).await;
+
+    assert!(observer.vt().unwrap().kitty_image(7).is_some());
+}
+
+#[tokio::test]
+async fn a_warm_repaint_on_the_alternate_screen_keeps_mode_1049_set() {
+    let mut screen = b"\x1b[?1049h\x1b[H\x1b[2J".to_vec();
+    screen.extend_from_slice(IMAGE);
+    let (mut observer, mut rx, mut core, _accept) = warm_observer(&screen).await;
+    let mut replay = WARM_PREFIX.to_vec();
+    replay.extend_from_slice(b"\x1b[?1049h\x1b[H\x1b[2Jfull-screen app");
+    paint(&mut observer, &mut rx, &mut core, &replay).await;
+
+    let vt = observer.vt().unwrap();
+    vt.take_replies().unwrap();
+    vt.feed(b"\x1b[?1049$p");
+    let reply = String::from_utf8(vt.take_replies().unwrap()).unwrap();
+    assert_eq!(reply, "\x1b[?1049;1$y");
+}
+
+#[tokio::test]
+async fn an_observer_resize_repaint_keeps_the_images_the_program_shows() {
+    let (mut observer, mut rx, mut core, _accept) = warm_observer(IMAGE).await;
+    paint(
+        &mut observer,
+        &mut rx,
+        &mut core,
+        &warm_replay("first replay"),
+    )
+    .await;
+    core.send_stream(CH, Kind::Resize, &[80, 0, 24, 0]).await;
+    step(&mut observer, &mut rx).await;
+    assert!(matches!(&observer.state, State::Live(live) if live.repaint.is_some()));
+    let mut replay = WARM_PREFIX.to_vec();
+    replay.extend_from_slice(b"resized screen");
+    paint(&mut observer, &mut rx, &mut core, &replay).await;
+
+    assert!(vt_text(&mut observer).contains("resized screen"));
+    assert_eq!(placements(&mut observer), 1);
+}
+
+#[tokio::test]
+async fn a_resize_repaint_split_inside_the_erase_still_keeps_the_images() {
+    let (mut observer, mut rx, mut core, _accept) = warm_observer(IMAGE).await;
+    paint(
+        &mut observer,
+        &mut rx,
+        &mut core,
+        &warm_replay("first replay"),
+    )
+    .await;
+    core.send_stream(CH, Kind::Resize, &[80, 0, 24, 0]).await;
+    step(&mut observer, &mut rx).await;
+    // The first chunk ends in the middle of `ESC [ H ESC [ 2 J`.
+    raw_paint(&mut observer, &mut rx, &mut core, b"\x18\x1b[!p\x1b[H\x1b[").await;
+    raw_paint(&mut observer, &mut rx, &mut core, b"2Jrepainted\x1b[?9001l").await;
+
+    assert!(vt_text(&mut observer).contains("repainted"));
+    assert_eq!(placements(&mut observer), 1);
 }

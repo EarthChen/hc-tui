@@ -186,8 +186,8 @@ How it works:
   changes, a delete when it goes. A quiet screen sends nothing.
 - The commands ride inside the frame's synchronized-output block, after the final cursor position, wrapped in cursor
   save and restore. A full clear of the host screen, for example after a resize, frees every uploaded image and
-  sends them again, because some hosts keep stored images through a clear. When hc-tui exits it frees them too, before
-  it leaves the alternate screen, which does not free them.
+  sends them again, because some hosts keep stored images through a clear. When hc-tui exits, on an error or after a
+  panic too, it frees them before it leaves the alternate screen, which does not free them.
 - The host terminal draws the pixels, so it must support kitty graphics (for example Ghostty and kitty). hc-tui does not
   probe for it. Host image ids start at 10000.
 - The program's answer to an image command travels to the core as an automatic reply, like any other terminal
@@ -198,9 +198,10 @@ How it works:
   section keeps the running value.
 - Popups, floating panes, peeks and size leases never draw images, so their programs get the answer of a terminal
   without image support whatever the setting says.
-- A warm attach (switching back to a split whose VT stayed live) keeps the images the program still shows: hc-tui
-  rewrites the core's screen replay so it erases and re-enters the alternate screen without deleting them. An erase
-  the program sends itself still clears its images.
+- A warm attach (switching back to a split whose VT stayed live) and the repaint an observer gets after a resize keep
+  the images the program still shows, shown or only uploaded: hc-tui rewrites the core's screen replay so it erases
+  without deleting them. A VT already on the alternate screen does not enter it again, which keeps mode 1049 set.
+  An erase the program sends itself still clears its images.
 - While a remote machine shows its "not connected" placeholder, its panes' images are hidden.
 
 Limits of this first version:
