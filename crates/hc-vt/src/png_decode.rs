@@ -101,9 +101,48 @@ fn decode_rgba(bytes: &[u8]) -> Option<Rgba> {
         // EXPAND turns palettes into RGB(A); an indexed result is a bug.
         png::ColorType::Indexed => return None,
     };
-    Some(Rgba {
+    Rgba {
         width: info.width,
         height: info.height,
         pixels,
-    })
+    }
+    .checked()
+}
+
+impl Rgba {
+    /// `sys.h` promises the library a non-empty image whose buffer holds
+    /// exactly `width * height * 4` bytes; anything else is refused.
+    fn checked(self) -> Option<Rgba> {
+        let expected = u64::from(self.width) * u64::from(self.height) * 4;
+        let consistent = self.width > 0
+            && self.height > 0
+            && u64::try_from(self.pixels.len()).ok() == Some(expected);
+        consistent.then_some(self)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn image(width: u32, height: u32, len: usize) -> Rgba {
+        Rgba {
+            width,
+            height,
+            pixels: vec![0; len],
+        }
+    }
+
+    #[test]
+    fn an_image_whose_buffer_matches_its_size_passes() {
+        assert!(image(2, 3, 24).checked().is_some());
+    }
+
+    #[test]
+    fn an_empty_or_mis_sized_image_is_refused() {
+        assert!(image(0, 3, 0).checked().is_none());
+        assert!(image(2, 0, 0).checked().is_none());
+        assert!(image(2, 3, 23).checked().is_none());
+        assert!(image(2, 3, 25).checked().is_none());
+    }
 }
