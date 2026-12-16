@@ -118,6 +118,7 @@ pub const ROW_VIEWPORT_Y: i32 = 6;
 // include/ghostty/vt/screen.h.
 pub const ROW_DATA_WRAP: i32 = 1;
 pub const ROW_DATA_WRAP_CONTINUATION: i32 = 2;
+pub const ROW_DATA_HYPERLINK: i32 = 5;
 
 // Row-cell data (GhosttyRenderStateRowCellsData).
 pub const CELL_RAW: i32 = 1;
@@ -129,6 +130,7 @@ pub const CELL_GRAPHEMES_UTF8: i32 = 9;
 
 // Packed cell fields (GhosttyCellData).
 pub const CELL_DATA_WIDE: i32 = 3;
+pub const CELL_DATA_HAS_HYPERLINK: i32 = 7;
 
 // GhosttyCellWide.
 pub const WIDE_NARROW: i32 = 0;
@@ -295,6 +297,7 @@ pub type ClipboardWriteFn = unsafe extern "C" fn(Terminal, *mut c_void, *const C
 pub type Formatter = *mut c_void;
 
 // GhosttyPointTag — vendor/ghostty/include/ghostty/vt/point.h.
+pub const POINT_TAG_VIEWPORT: i32 = 1;
 pub const POINT_TAG_SCREEN: i32 = 2;
 
 /// `GhosttyPointCoordinate`.
@@ -422,6 +425,12 @@ unsafe extern "C" {
     pub fn ghostty_grid_ref_graphemes(
         ref_: *const GridRef,
         buf: *mut u32,
+        buf_len: usize,
+        out_len: *mut usize,
+    ) -> i32;
+    pub fn ghostty_grid_ref_hyperlink_uri(
+        ref_: *const GridRef,
+        buf: *mut u8,
         buf_len: usize,
         out_len: *mut usize,
     ) -> i32;
