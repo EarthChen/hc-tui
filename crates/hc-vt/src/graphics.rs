@@ -21,7 +21,7 @@ const STORAGE_LIMIT_BYTES: u64 = 64 * 1024 * 1024;
 const APC_MAX_BYTES: usize = 16 * 1024 * 1024;
 
 /// Pixel layout of [`KittyImage::data`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum KittyFormat {
     Rgb,
     Rgba,
@@ -231,8 +231,13 @@ impl Vt {
         read_info(image, id)
     }
 
-    /// The stored image with this id, if it is resident with pixels.
-    pub fn kitty_image(&self, id: u32) -> Option<KittyImage> {
+    /// Borrows the stored image's raw pixels for the duration of `f` without
+    /// copying them out of libghostty.
+    pub fn with_kitty_image_bytes<R>(
+        &self,
+        id: u32,
+        f: impl FnOnce(KittyImageInfo, &[u8]) -> R,
+    ) -> Option<R> {
         let image = self.kitty_image_handle(id)?;
         let info = read_info(image, id)?;
         let mut pixels: *const u8 = ptr::null();
@@ -247,10 +252,18 @@ impl Vt {
         if rc != ffi::SUCCESS || pixels.is_null() {
             return None;
         }
-        // SAFETY: the library guarantees `len` readable bytes until the
-        // next mutating terminal call; the copy ends before that.
-        let data = unsafe { std::slice::from_raw_parts(pixels, len) }.to_vec();
-        Some(KittyImage { info, data })
+        // SAFETY: `self` is borrowed immutably for the entire call to `f`, so
+        // no mutating terminal call can invalidate libghostty's pixel storage.
+        let data = unsafe { std::slice::from_raw_parts(pixels, len) };
+        Some(f(info, data))
+    }
+
+    /// The stored image with this id, if it is resident with pixels.
+    pub fn kitty_image(&self, id: u32) -> Option<KittyImage> {
+        self.with_kitty_image_bytes(id, |info, data| KittyImage {
+            info,
+            data: data.to_vec(),
+        })
     }
 
     fn kitty_image_handle(&self, id: u32) -> Option<ffi::KittyImage> {

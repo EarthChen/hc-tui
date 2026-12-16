@@ -311,6 +311,7 @@ name = "hc-tui"
 version = "0.1.40"
 dependencies = [
  "crossterm",
+ "flate2",
  "futures-lite",
  "hc-proto",
  "hc-vt",

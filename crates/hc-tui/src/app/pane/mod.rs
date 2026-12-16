@@ -115,6 +115,8 @@ struct Live {
     sent_facts: Option<hc_proto::terminal::Display>,
     /// Automatic replies the writer queue couldn't take yet.
     pending_reply: VecDeque<Vec<u8>>,
+    /// Coalesces `WriterProgress` wakes so at most one is in flight on `ev`.
+    writer_progress: Arc<std::sync::atomic::AtomicBool>,
     /// A VT failure worth surfacing (never fatal).
     vt_broken: Option<String>,
 }
@@ -191,6 +193,7 @@ struct Parked {
     /// in order before the wire drops; bounded like a live queue.
     pending_input: VecDeque<Out>,
     pending_reply: VecDeque<Vec<u8>>,
+    writer_progress: Arc<std::sync::atomic::AtomicBool>,
     reader: JoinHandle<()>,
     writer: JoinHandle<Result<(), String>>,
 }
@@ -422,6 +425,13 @@ impl Pane {
         }
         if let (Some(failure), State::Live(live)) = (failure, &mut self.state) {
             live.vt_broken = Some(failure);
+        }
+        if !enabled
+            && let Some(bytes) = self
+                .sync_output
+                .enforce_cap(sync_output::SYNC_OUTPUT_MAX_HELD)
+        {
+            self.apply_released_sync(&bytes, Instant::now());
         }
         // A VT that took the cell pitch can answer an in-band size report.
         self.send_host_fact_replies();

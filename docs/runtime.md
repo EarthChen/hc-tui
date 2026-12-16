@@ -90,10 +90,12 @@ reset, so the pane's VT — and every paint of it, focused or observer, tab or
 split — only ever holds a complete frame. The mode set itself is fed
 immediately, so the VT's own mode state (and its DECRQM answer) stays truthful;
 a reset inside one DATA chunk paints the frame before it and starts holding the
-next, and a marker split across chunks is bridged. The hold is bounded: after
-one second (Ghostty's value) or 256 KiB of a single frame the bytes are fed
-anyway, so a program that forgets the reset costs a visible second instead of a
-frozen pane. A new wire drops whatever the old program had held.
+next, and a marker split across chunks is bridged. The hold is bounded: after one second (Ghostty's value) or 256 KiB of a single
+text frame (16 MiB when `terminal.kitty_graphics` is enabled on the pane) the
+bytes are fed anyway, so a program that forgets the reset costs a visible second
+instead of a frozen pane. Held synchronized chunks do not mark the scheduler
+dirty until the frame closes, and a new wire drops whatever the old program had
+held.
 
 Broken connections retain the inventory and last pane paint, with a
 visible notice. Recovery has bounded backoff and waits for the complete first-paint mode
@@ -182,8 +184,11 @@ How it works:
 - The pane's VT (libghostty-vt) parses and stores the images. With the setting off, the VT stores none and answers
   an image query as a terminal without image support, so programs fall back to text.
 - Each frame, hc-tui reads the visible placements of every pane in the tiled layout, crops them to the pane's content area and
-  sends the host terminal the commands for what changed: an upload once per image, a placement when it moves or
-  changes, a delete when it goes. A quiet screen sends nothing.
+  sends the host terminal the commands for what changed: an upload once per unique image (using `o=z` zlib compression
+  when it shrinks payloads of 16 KiB or more), a placement when it moves or changes, and a placement delete when it
+  scrolls out. Up to 16 off-screen images (64 MiB of decoded pixels) stay cached on the host so scrolling an image out
+  and back reuses its upload without retransmitting pixels; identical re-uploads are deduplicated by a 256-bit pixel
+  digest. A quiet screen sends nothing.
 - The commands ride inside the frame's synchronized-output block, after the final cursor position, wrapped in cursor
   save and restore. A full clear of the host screen, for example after a resize, frees every uploaded image and
   sends them again, because some hosts keep stored images through a clear. When hc-tui exits, on an error or after a

@@ -153,19 +153,25 @@ impl App {
     /// clears the host screen, which drops its images.
     pub(super) fn frame_graphics(&mut self, host_cleared: bool) -> Vec<u8> {
         let mut graphics = std::mem::take(&mut self.graphics);
-        let mut commands = if host_cleared {
-            graphics.release_all()
-        } else {
-            Vec::new()
-        };
+        let mut commands = Vec::new();
         let wanted = std::mem::take(&mut self.graphics_frame);
-        commands.extend(graphics.encode(&wanted, &mut |want| {
-            let vt = self.displayed_pane(&want.pane)?.vt_ref()?;
-            // The program may have replaced the picture since this frame
-            // read its details: wait for the next frame.
-            vt.kitty_image(want.image.id)
-                .filter(|image| image.info == want.image)
-        }));
+        if host_cleared || !self.shell.kitty_graphics {
+            graphics.release_all_into(&mut commands);
+        }
+        if self.shell.kitty_graphics {
+            graphics.encode_into(&mut commands, &wanted, |want, visit| {
+                let Some(vt) = self.displayed_pane(&want.pane).and_then(|p| p.vt_ref()) else {
+                    return;
+                };
+                // The program may have replaced the picture since this frame
+                // read its details: wait for the next frame.
+                vt.with_kitty_image_bytes(want.image.id, |info, bytes| {
+                    if info == want.image {
+                        visit(info, bytes);
+                    }
+                });
+            });
+        }
         self.graphics = graphics;
         commands
     }
@@ -249,6 +255,8 @@ impl App {
         let mut image_read_done_open = true;
         let mut update_open = true;
         let mut need_pane_sync = true;
+        let mut pending_event: Option<UiEvent> = None;
+        let mut consecutive_mouse_turns: u8 = 0;
         while !self.quitting {
             let wake = self.wake_deadline();
             self.probe
@@ -266,13 +274,24 @@ impl App {
             // `on_operation` and `show_notice` mark the scheduler
             // themselves (seen-ack, published projection, notices).
             let mut dirty = false;
+            let mut serviced_pane = false;
+            let mut yield_after = false;
             let mut kind = WakeKind::None;
             tokio::select! {
                 biased;
-                ev = events.recv() => match ev {
+                ev = wake::recv_event(&mut pending_event, events) => match ev {
                     Some(ev) => {
-                        self.on_input(ev, self.area.0);
-                        dirty = true;
+                        let batch = self.drain_input_batch(
+                            ev,
+                            wake,
+                            events,
+                            &mut pending_event,
+                            &mut pane_open,
+                            &mut consecutive_mouse_turns,
+                        );
+                        dirty |= batch.dirty;
+                        serviced_pane = batch.serviced_pane;
+                        yield_after = batch.yield_after;
                         kind = WakeKind::Input;
                     }
                     None => break, // input source ended: clean exit
@@ -344,7 +363,13 @@ impl App {
                 },
                 ev = self.pane_rx.recv(), if pane_open => match ev {
                     Some(first) => {
-                        dirty |= self.drain_pane_events(first, wake, events, &mut pane_open);
+                        dirty |= self.drain_pane_events(
+                            first,
+                            wake,
+                            events,
+                            &pending_event,
+                            &mut pane_open,
+                        );
                         kind = WakeKind::Pane;
                     }
                     None => pane_open = false,
@@ -379,7 +404,10 @@ impl App {
             if matches!(kind, WakeKind::None) {
                 continue;
             }
-            self.housekeeping(kind, wake, dirty);
+            if !matches!(kind, WakeKind::Input) {
+                consecutive_mouse_turns = 0;
+            }
+            self.housekeeping(kind, wake, dirty, serviced_pane);
             self.maybe_draw(term, Instant::now())?;
             self.post_draw_sync(kind, &mut need_pane_sync);
             self.probe.dirty_marks[kind as usize].fetch_add(
@@ -393,6 +421,9 @@ impl App {
                 self.probe
                     .attaches
                     .store(self.pane.attaches, std::sync::atomic::Ordering::Relaxed);
+            }
+            if yield_after {
+                tokio::task::yield_now().await;
             }
         }
         // The input source can end while a coalesced draw still waits

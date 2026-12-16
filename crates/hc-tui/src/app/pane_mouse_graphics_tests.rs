@@ -186,17 +186,28 @@ async fn scrolling_the_program_moves_the_placement_and_then_removes_it() {
     assert!(out.contains("a=p,i=10000,p=1,c=4,r=1,"), "{out:?}");
     assert!(!out.contains("a=t,"), "no second upload: {out:?}");
 
-    // Two more lines and no row shows: the host drops placement and pixels.
+    // Two more lines and no row shows: placement is deleted, pixels stay
+    // cached off-screen so scrolling back reuses the upload without `a=t`.
     app.displayed_pane_mut("t1")
         .unwrap()
         .vt()
         .unwrap()
         .feed(b"\n\n");
     let out = frame(&mut app, &mut term);
-    assert_eq!(
-        out,
-        "\x1b_Ga=d,d=i,i=10000,p=1,q=2;\x1b\\\x1b_Ga=d,d=I,i=10000,q=2;\x1b\\"
+    assert_eq!(out, "\x1b_Ga=d,d=i,i=10000,p=1,q=2;\x1b\\");
+
+    // Scrolling back up into scrollback brings the image back without re-uploading.
+    app.displayed_pane_mut("t1")
+        .unwrap()
+        .vt()
+        .unwrap()
+        .scroll_delta(-3);
+    let out = frame(&mut app, &mut term);
+    assert!(
+        !out.contains("a=t,"),
+        "scrollback return must reuse upload: {out:?}"
     );
+    assert!(out.contains("a=p,i=10000,"), "{out:?}");
 }
 
 #[tokio::test]
@@ -222,15 +233,18 @@ async fn the_machine_placeholder_hides_a_retained_image() {
     let mut term = term();
     frame(&mut app, &mut term);
 
-    // The active machine goes away; its panes keep their VTs.
+    // The active machine goes away; its panes keep their VTs. The placement
+    // leaves the screen while pixels remain in the bounded off-screen cache.
     app.projection.active_endpoint_id =
         crate::chrome::snapshot::ClientEndpointId::Remote("host-a".into());
     assert!(crate::app::notices::machine_placeholder_shows(&app));
     let out = frame(&mut app, &mut term);
-    assert_eq!(
-        out,
-        "\x1b_Ga=d,d=i,i=10000,p=1,q=2;\x1b\\\x1b_Ga=d,d=I,i=10000,q=2;\x1b\\"
-    );
+    assert_eq!(out, "\x1b_Ga=d,d=i,i=10000,p=1,q=2;\x1b\\");
+
+    // Disabling kitty_graphics frees cached off-screen images too.
+    app.shell.kitty_graphics = false;
+    let out = frame(&mut app, &mut term);
+    assert_eq!(out, "\x1b_Ga=d,d=I,i=10000,q=2;\x1b\\");
 }
 
 #[tokio::test]
@@ -238,18 +252,22 @@ async fn zooming_a_pane_removes_the_hidden_panes_image_and_moves_its_own() {
     let mut app = app(&["t1", "t2"], true);
     let mut term = term();
     let out = frame(&mut app, &mut term);
+    // Both panes show identical pixels in non-overlapping rects, so they share
+    // one upload with two placements (`p=1` for t1, `p=2` for t2).
+    assert_eq!(out.matches("a=t,").count(), 1, "{out:?}");
     assert!(out.contains("i=10000,q=2,m=0"), "{out:?}");
-    assert!(out.contains("i=10001,q=2,m=0"), "{out:?}");
+    assert!(out.contains("a=p,i=10000,p=1,"), "{out:?}");
+    assert!(out.contains("a=p,i=10000,p=2,"), "{out:?}");
 
     let tab = app.projection.snapshot.focused_tab_id.clone().unwrap();
     app.projection.layouts.get_mut(&tab).unwrap().zoomed = Some("t2".into());
     app.sync_target();
     app.sync_observers();
     let out = frame(&mut app, &mut term);
-    // t1 is covered: its placement and pixels are deleted. t2 fills the
-    // tab, so its image moves to the new corner without a second upload.
-    assert!(out.contains("a=d,d=I,i=10000,q=2"), "{out:?}");
-    assert!(!out.contains("i=10001,q=2;"), "{out:?}");
-    assert!(out.contains("a=p,i=10001,"), "{out:?}");
+    // t1 is covered: its placement is deleted. t2 fills the tab, moving its
+    // placement to the new corner without a second upload.
+    assert!(out.contains("a=d,d=i,i=10000,p=1,q=2;"), "{out:?}");
+    assert!(!out.contains("d=I"), "{out:?}");
+    assert!(out.contains("a=p,i=10000,p=2,"), "{out:?}");
     assert!(!out.contains("a=t,"), "{out:?}");
 }

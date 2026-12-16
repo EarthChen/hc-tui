@@ -343,6 +343,12 @@ impl<W: Write> Backend for AnsiBackend<W> {
         self.frame.extend_from_slice(vis);
         self.out.write_all(&self.frame)?;
         self.out.flush()?;
+        // Release oversized backing storage after a large graphics upload so
+        // ordinary text frames do not stay pinned at multi-megabyte capacity.
+        const MAX_RETAINED_FRAME_CAPACITY: usize = 1024 * 1024;
+        if self.frame.capacity() > MAX_RETAINED_FRAME_CAPACITY {
+            self.frame = Vec::new();
+        }
         self.emitted_cursor = Some(cursor);
         self.emitted = true;
         Ok(())

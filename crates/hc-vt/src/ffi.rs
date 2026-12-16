@@ -66,7 +66,7 @@ pub const SCROLL_ROW: i32 = 3;
 
 /// `GhosttyTerminalScrollbar` — the viewport's position in scrollback.
 #[repr(C)]
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Scrollbar {
     /// Total scrollable rows (scrollback + viewport).
     pub total: u64,
