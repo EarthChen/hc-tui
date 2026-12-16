@@ -175,6 +175,8 @@ impl App {
             command_overlay: None,
             peek: None,
             sched: sched::Scheduler::default(),
+            graphics: crate::kitty_graphics::HostGraphics::default(),
+            graphics_frame: Vec::new(),
             focused: None,
             before_navigate: None,
             live,

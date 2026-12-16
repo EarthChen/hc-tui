@@ -24,6 +24,16 @@ fn draw_app(app: &mut App, w: u16, h: u16) {
 }
 
 fn routing_app(ids: &[&str], seq: &[u8], text: &str) -> (App, Arc<Mutex<Vec<u8>>>) {
+    routing_app_with(ids, &|| mouse_vt(seq, text), |_| {})
+}
+
+/// `routing_app` with the VT each pane starts with and a hook to adjust
+/// the shell config before the app is built.
+pub(super) fn routing_app_with(
+    ids: &[&str],
+    make_vt: &dyn Fn() -> hc_vt::Vt,
+    configure: impl FnOnce(&mut super::super::super::ClientShellConfig),
+) -> (App, Arc<Mutex<Vec<u8>>>) {
     let watcher = Watcher::with_openers(
         Arc::new(|| Box::pin(std::future::pending())),
         Arc::new(|_| Box::pin(std::future::pending())),
@@ -38,6 +48,7 @@ fn routing_app(ids: &[&str], seq: &[u8], text: &str) -> (App, Arc<Mutex<Vec<u8>>
         Default::default(),
     );
     shell.sidebar_start_collapsed = true;
+    configure(&mut shell);
     let mut app = App::new(
         watcher,
         open,
@@ -87,11 +98,11 @@ fn routing_app(ids: &[&str], seq: &[u8], text: &str) -> (App, Arc<Mutex<Vec<u8>>
         app.reconcile_published_view();
     }
     app.sync_target();
-    app.pane.install_vt(mouse_vt(seq, text));
+    app.pane.install_vt(make_vt());
     app.sync_observers();
     for id in &ids[1..] {
         if let Some(obs) = app.observers.get_mut(*id) {
-            obs.install_vt(mouse_vt(seq, text));
+            obs.install_vt(make_vt());
         }
     }
     draw_app(&mut app, 80, 24);

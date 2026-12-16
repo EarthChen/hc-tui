@@ -103,6 +103,59 @@ fn identical_frame_emits_nothing_and_marks_no_emission() {
 }
 
 #[test]
+fn graphics_ride_inside_the_sync_block_and_keep_an_otherwise_empty_frame() {
+    let mut bytes = Vec::new();
+    {
+        let mut backend = AnsiBackend::new(&mut bytes);
+        assert!(backend.clear_owed(), "the first frame clears the host");
+        let cell = Cell::default();
+        backend.draw([(0u16, 0u16, &cell)].into_iter()).unwrap();
+        backend.set_frame_cursor(cursor(1, 1, true));
+        Backend::flush(&mut backend).unwrap();
+        assert!(!backend.clear_owed());
+        backend.out.clear();
+
+        // Nothing changed on screen, but an image has to be placed.
+        backend
+            .draw(std::iter::empty::<(u16, u16, &Cell)>())
+            .unwrap();
+        backend.set_frame_cursor(cursor(1, 1, true));
+        backend.set_frame_graphics(b"IMG".to_vec());
+        Backend::flush(&mut backend).unwrap();
+        assert!(backend.emitted());
+    }
+    let s = String::from_utf8_lossy(&bytes);
+    assert_atomic_frame(&bytes);
+    // After the final cursor, wrapped in save/restore so the commands
+    // cannot move the cursor, and before the block ends.
+    assert!(
+        s.contains("\x1b[2;2H\x1b[?25h\x1b7IMG\x1b8\x1b[?2026l"),
+        "{s:?}"
+    );
+}
+
+#[test]
+fn graphics_are_sent_once() {
+    let mut bytes = Vec::new();
+    {
+        let mut backend = AnsiBackend::new(&mut bytes);
+        let cell = Cell::default();
+        backend.draw([(0u16, 0u16, &cell)].into_iter()).unwrap();
+        backend.set_frame_cursor(cursor(1, 1, true));
+        backend.set_frame_graphics(b"IMG".to_vec());
+        Backend::flush(&mut backend).unwrap();
+        backend.out.clear();
+        backend
+            .draw(std::iter::empty::<(u16, u16, &Cell)>())
+            .unwrap();
+        backend.set_frame_cursor(cursor(1, 1, true));
+        Backend::flush(&mut backend).unwrap();
+        assert!(!backend.emitted());
+        assert!(bytes.is_empty(), "{bytes:?}");
+    }
+}
+
+#[test]
 fn a_cursor_only_change_still_emits_a_sync_block() {
     let mut bytes = Vec::new();
     {
