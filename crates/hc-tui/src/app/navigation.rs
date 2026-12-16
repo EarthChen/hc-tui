@@ -131,9 +131,13 @@ impl App {
     /// workspace's collapsed group and position its sidebar entry
     /// on-screen (the reference's `workspace_scroll = pos.min(max)`).
     pub(super) fn reveal_workspace(&mut self, target: &WorkspaceNavigationTarget) {
-        self.shell_state
+        if self
+            .shell_state
             .collapsed_endpoints
-            .remove(&target.endpoint_id);
+            .remove(&target.endpoint_id)
+        {
+            self.persist_chrome_preferences();
+        }
         if target.endpoint_id.is_local() {
             self.shell_state
                 .collapsed_groups

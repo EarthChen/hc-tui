@@ -88,6 +88,15 @@ impl App {
             .into_iter()
             .collect::<std::collections::HashSet<_>>();
         let agent_pinned_group_expanded = preferences.agent_pinned_group_expanded;
+        let mut collapsed_endpoints = preferences
+            .collapsed_endpoints
+            .into_iter()
+            .filter(|name| !name.is_empty())
+            .map(ClientEndpointId::Remote)
+            .collect::<std::collections::HashSet<_>>();
+        if preferences.local_endpoint_collapsed {
+            collapsed_endpoints.insert(ClientEndpointId::Local);
+        }
         let sidebar_collapsed_manual = preferences.sidebar_collapsed.is_some();
         let sidebar_width_manual = preferences.sidebar_width.is_some();
         let sidebar_section_split_manual = preferences.sidebar_section_split.is_some();
@@ -172,6 +181,7 @@ impl App {
             projection,
             navigate_target: None,
             shell_state: ShellState {
+                collapsed_endpoints,
                 collapsed_groups,
                 remote_collapsed_groups,
                 collapsed_agent_spaces,

@@ -233,8 +233,8 @@ numbering; moving to an agent of a folded space with the agent keys, the
 mobile switcher or the endpoint walk unfolds that space first.
 The priority sort uses the activity chronology and deterministic receipt
 rule below. Chrome choices the user makes by hand — the sort toggle,
-sidebar width, section split, collapse state, workspace group
-collapses and folded agent-panel spaces — persist per endpoint under
+sidebar width, section split, collapse state, machine-section collapses,
+workspace group collapses and folded agent-panel spaces — persist per endpoint under
 `$XDG_STATE_HOME/hc-tui/client-shell/` and win over config at the next
 start, as herdr does.
 
