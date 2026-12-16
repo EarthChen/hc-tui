@@ -49,3 +49,25 @@ async fn without_automatic_input_the_image_answer_never_reaches_the_program() {
     assert!(answer.starts_with(b"\x1b[?"), "{answer:?}");
     assert!(!answer.windows(3).any(|w| w == b"\x1b_G"), "{answer:?}");
 }
+
+#[tokio::test]
+async fn switching_the_setting_changes_what_an_open_pane_answers() {
+    let (mut pane, mut rx, mut accept) = rig();
+    pane.set_kitty_graphics(true);
+    pane.want(Some(spec(Role::Active)));
+    let mut core = serve(&mut accept, true).await;
+    step(&mut pane, &mut rx).await;
+    paint(&mut pane, &mut rx, &mut core, b"ready").await;
+
+    pane.set_kitty_graphics(false);
+    paint(&mut pane, &mut rx, &mut core, QUERY).await;
+    paint(&mut pane, &mut rx, &mut core, b"\x1b[c").await;
+    let answer = read_kind(&mut core, CH, Kind::AutomaticInput).await.payload;
+    assert!(!answer.windows(2).any(|w| w == b"OK"), "{answer:?}");
+
+    pane.set_kitty_graphics(true);
+    paint(&mut pane, &mut rx, &mut core, QUERY).await;
+    paint(&mut pane, &mut rx, &mut core, b"\x1b[c").await;
+    let answer = read_kind(&mut core, CH, Kind::AutomaticInput).await.payload;
+    assert!(answer.starts_with(b"\x1b_Gi=31;OK\x1b\\"), "{answer:?}");
+}

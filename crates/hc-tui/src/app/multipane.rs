@@ -194,7 +194,7 @@ impl App {
                 continue;
             }
             if !self.observers.contains_key(&id) {
-                let mut pane = self.new_pane();
+                let mut pane = self.new_tiled_pane();
                 pane.want(Some(Spec {
                     terminal: id.clone(),
                     role: Role::Observe,

@@ -301,12 +301,21 @@ impl App {
     /// opener, the probed host facts and the `[advanced]` budgets. Every
     /// pane the app owns — focused, cached observer, popup, peek, float,
     /// size lease — is born here so no site can forget them.
+    ///
+    /// Inline images are off: popups, floats and size leases never draw
+    /// them, so their programs must not be told images work.
     pub(crate) fn new_pane(&self) -> pane::Pane {
         let mut pane = pane::Pane::new(self.pane_tx.clone(), self.open_attach.clone());
         pane.set_host_facts(self.host_facts.clone());
         pane.set_scrollback_bytes(self.shell.scrollback_limit_bytes);
-        pane.set_kitty_graphics(self.shell.kitty_graphics);
         pane.set_attach_history(self.shell.attach_history_lines);
+        pane
+    }
+
+    /// A pane that sits in the tiled layout, where inline images are drawn.
+    pub(crate) fn new_tiled_pane(&self) -> pane::Pane {
+        let mut pane = self.new_pane();
+        pane.set_kitty_graphics(self.shell.kitty_graphics);
         pane
     }
 }

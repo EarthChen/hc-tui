@@ -104,6 +104,21 @@ impl Vt {
         self.apply_cell_px()
     }
 
+    /// Stop accepting kitty graphics: stored images go and programs see a
+    /// terminal without image support again.
+    pub fn disable_kitty_graphics(&mut self) -> Result<(), Error> {
+        let none: u64 = 0;
+        check(unsafe {
+            ffi::ghostty_terminal_set(
+                self.raw,
+                ffi::OPT_KITTY_IMAGE_STORAGE_LIMIT,
+                (&raw const none).cast(),
+            )
+        })?;
+        self.kitty_graphics = false;
+        Ok(())
+    }
+
     /// Pushes the cell pitch into the terminal's pixel geometry. A new
     /// terminal only learns it from a resize; the grid stays as it is.
     pub(crate) fn apply_cell_px(&mut self) -> Result<(), Error> {
