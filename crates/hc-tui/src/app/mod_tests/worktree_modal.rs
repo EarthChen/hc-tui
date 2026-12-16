@@ -82,6 +82,7 @@ fn start_origin(app: &mut App) {
             .map(|c| c.id.clone())
             .unwrap_or_default(),
         endpoint: app.projection.active_endpoint_id.clone(),
+        machine: None,
     });
 }
 

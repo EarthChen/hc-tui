@@ -342,3 +342,7 @@ mod tests;
 #[cfg(test)]
 #[path = "worktree_git_tests.rs"]
 mod git_tests;
+
+#[cfg(test)]
+#[path = "worktree_submodule_git_tests.rs"]
+mod submodule_git_tests;

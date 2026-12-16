@@ -10,17 +10,27 @@ use crate::worktree_submodules as pure;
 /// One submodule repo git keeps for the checkout.
 struct Module {
     name: String,
+    /// Its git dir under the parent's `modules/`.
     dir: String,
-    pinned: String,
+    /// Where it is checked out.
+    work_tree: String,
 }
 
-/// The worktree's submodules and the names of those with unpushed
-/// commits. A failed check propagates — the remove must not proceed
-/// without knowing what is at risk (herdr-app `submodules`).
-pub(super) async fn unpushed_submodules(
-    git: &Git<'_>,
-    top: &str,
-) -> Result<(usize, Vec<String>), String> {
+/// What the submodule walk found at risk.
+pub(super) struct SubmoduleReport {
+    /// How many submodule repos the checkout has.
+    pub count: usize,
+    /// Names with commits on no remote.
+    pub unpushed: Vec<String>,
+    /// Names with uncommitted or untracked files of their own.
+    pub dirty: Vec<String>,
+}
+
+/// The worktree's submodules, those with unpushed commits and those with
+/// files of their own to lose. A failed check propagates — the remove
+/// must not proceed without knowing what is at risk (herdr-app
+/// `submodules`).
+pub(super) async fn check_submodules(git: &Git<'_>, top: &str) -> Result<SubmoduleReport, String> {
     let git_dir = git
         .run(&pure::absolute_git_dir_argv(top), super::worktree::READ)
         .await?;
@@ -32,14 +42,19 @@ pub(super) async fn unpushed_submodules(
         git,
         &git_dir,
         &["--file", &format!("{top}/.gitmodules")],
+        top,
         "",
     )
     .await?;
-    let mut unpushed = Vec::new();
+    let mut report = SubmoduleReport {
+        count: mods.len(),
+        unpushed: Vec::new(),
+        dirty: Vec::new(),
+    };
     for m in &mods {
         let local = git
             .run(
-                &pure::submodule_unpushed_argv(&m.dir, &m.pinned),
+                &pure::submodule_unpushed_argv(&m.dir),
                 super::worktree::READ,
             )
             .await?;
@@ -47,10 +62,24 @@ pub(super) async fn unpushed_submodules(
             return Err(local.error(&format!("Couldn't check submodule {}.", m.name)));
         }
         if !local.stdout.trim().is_empty() {
-            unpushed.push(m.name.clone());
+            report.unpushed.push(m.name.clone());
+        }
+        // The parent's status honors a submodule's own config; ask the
+        // submodule with the overrides.
+        let status = git
+            .run(
+                &pure::submodule_status_argv(&m.dir, &m.work_tree),
+                super::worktree::READ,
+            )
+            .await?;
+        if !status.ok() {
+            return Err(status.error(&format!("Couldn't check submodule {}.", m.name)));
+        }
+        if !status.stdout.trim().is_empty() {
+            report.dirty.push(m.name.clone());
         }
     }
-    Ok((mods.len(), unpushed))
+    Ok(report)
 }
 
 /// Upper bounds on the walk: a checkout with more submodules, or nested
@@ -75,6 +104,16 @@ fn absent(ran: &Ran, codes: &[i64], marker: Option<&str>) -> Result<bool, String
     }
 }
 
+/// One level of the walk: a `.gitmodules` source in `dir`, whose
+/// submodules are checked out under `work_tree`.
+struct Frame {
+    dir: String,
+    source: Vec<String>,
+    work_tree: String,
+    parent: String,
+    depth: usize,
+}
+
 /// The submodule repos under `git_dir`, read from `source` (a
 /// `.gitmodules` file or blob). Names are only unique within their
 /// parent: nested ones carry its name (herdr-app `modules`). The walk
@@ -86,23 +125,25 @@ async fn modules(
     git: &Git<'_>,
     git_dir: &str,
     source: &[&str],
+    top: &str,
     parent: &str,
 ) -> Result<Vec<Module>, String> {
     let mut out = Vec::new();
-    let mut stack = vec![(
-        git_dir.to_owned(),
-        source.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>(),
-        parent.to_owned(),
-        0usize,
-    )];
-    while let Some((dir, source, parent, depth)) = stack.pop() {
-        if depth > MAX_DEPTH {
+    let mut stack = vec![Frame {
+        dir: git_dir.to_owned(),
+        source: source.iter().map(|s| (*s).to_owned()).collect(),
+        work_tree: top.to_owned(),
+        parent: parent.to_owned(),
+        depth: 0,
+    }];
+    while let Some(frame) = stack.pop() {
+        if frame.depth > MAX_DEPTH {
             return Err("Submodules are nested too deeply to check safely.".into());
         }
-        let source: Vec<&str> = source.iter().map(String::as_str).collect();
+        let source: Vec<&str> = frame.source.iter().map(String::as_str).collect();
         let keys = git
             .run(
-                &pure::submodule_config_argv(&dir, &source),
+                &pure::submodule_config_argv(&frame.dir, &source),
                 super::worktree::READ,
             )
             .await?;
@@ -120,7 +161,10 @@ async fn modules(
             if out.len() >= MAX_MODULES {
                 return Err("Too many submodules to check safely.".into());
             }
-            let module_dir = format!("{dir}/modules/{name}");
+            if !pure::valid_submodule_name(&name) || !pure::valid_submodule_path(&path) {
+                return Err(format!("Submodule {name:?} has an unsafe name or path."));
+            }
+            let module_dir = format!("{}/modules/{name}", frame.dir);
             let exists = git
                 .run(
                     &pure::submodule_exists_argv(&module_dir),
@@ -131,25 +175,12 @@ async fn modules(
             if absent(&exists, &[128], Some("not a git repository"))? {
                 continue;
             }
-            let pinned = git
-                .run(
-                    &pure::submodule_pinned_argv(&dir, &path),
-                    super::worktree::READ,
-                )
-                .await?;
-            // A pin that cannot be read (not committed yet) leaves the
-            // exclusion empty: more commits count as unpushed, the safe
-            // direction. A cut or timed-out answer is not a pin at all.
-            pinned.exit()?;
-            let full_name = format!("{parent}{name}");
+            let full_name = format!("{}{name}", frame.parent);
+            let work_tree = format!("{}/{path}", frame.work_tree);
             out.push(Module {
                 name: full_name.clone(),
                 dir: module_dir.clone(),
-                pinned: if pinned.ok() {
-                    pinned.stdout.trim().to_owned()
-                } else {
-                    String::new()
-                },
+                work_tree: work_tree.clone(),
             });
             let nested = git
                 .run(
@@ -157,13 +188,19 @@ async fn modules(
                     super::worktree::READ,
                 )
                 .await?;
-            if !absent(&nested, &[1, 128], None)? {
-                stack.push((
-                    module_dir,
-                    ["--blob", "HEAD:.gitmodules"].map(str::to_owned).to_vec(),
-                    format!("{full_name}/"),
-                    depth + 1,
-                ));
+            // `ls-tree` exits 0 either way: the name is printed only
+            // when the file exists. Any failure is a broken repo.
+            if !nested.ok() {
+                return Err(nested.error("git ls-tree failed"));
+            }
+            if !nested.stdout.trim().is_empty() {
+                stack.push(Frame {
+                    dir: module_dir,
+                    source: ["--blob", "HEAD:.gitmodules"].map(str::to_owned).to_vec(),
+                    work_tree,
+                    parent: format!("{full_name}/"),
+                    depth: frame.depth + 1,
+                });
             }
         }
     }

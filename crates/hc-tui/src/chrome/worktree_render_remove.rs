@@ -14,6 +14,9 @@ use super::worktree_render::{WorktreeRender, put_inner};
 use ratatui::buffer::Buffer;
 use ratatui::style::{Modifier, Style};
 
+/// The delete and cancel buttons plus the gap between them.
+const BUTTONS_WIDTH: u16 = 18 + 2 + 12;
+
 pub(super) fn render_remove(
     buf: &mut Buffer,
     remove: &WorktreeRemove,
@@ -75,7 +78,9 @@ pub(super) fn render_remove(
     );
     // A terminal too small for the whole confirmation shows no delete
     // button: the user must not confirm what is not on screen.
-    if i.height < content_h || i.width <= wrap_width as u16 {
+    // The buttons row needs 18 + 2 + 12 columns: `esc cancel` must show
+    // whole beside the delete button.
+    if i.height < content_h || i.width <= wrap_width as u16 || i.width < BUTTONS_WIDTH {
         put_inner(
             buf,
             i,

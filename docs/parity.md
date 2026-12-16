@@ -742,7 +742,19 @@ Everything else on the compared surfaces still diffs normally.
   out disarms its deadline and removes nothing until the user presses
   Enter; a held Enter (key repeat) never confirms, and the delete button
   is absent when the terminal cannot show the path, the warnings and the
-  buttons in full.
+  buttons in full (at least 32 inner columns for the two buttons).
+  The dirty check also asks every initialized submodule (nested ones
+  too) for its own status with the same overrides, because a
+  submodule's config can hide files from the parent's status. A
+  submodule commit on no remote counts as unpushed even when the
+  parent pins it: the parent records only the hash, so forced removal
+  would destroy the only copy. Submodule names and paths from
+  `.gitmodules` are validated before they build a path, and the nested
+  `.gitmodules` probe is a positive `git ls-tree` query. The git
+  removal waits for the close request to succeed as well as for the
+  terminals to exit; a stale outcome never drives a newer action; the
+  action keeps the machine it started on and ends when its workspace
+  disappears.
 - **Workspace rename persistence.** The reference stores workspace labels in
   its own client state; hc-tui persists the rename as an `adoptions` entry in
   the owned `hc-tui` document (`machine`, `space`, `name`, `custom_label`),

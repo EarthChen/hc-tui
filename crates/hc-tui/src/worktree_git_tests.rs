@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 // Real-git round trips: the argv builders must drive actual git, not just
 // compare strings. Repos live in unique temp folders with neutral data.
 
-fn unique_temp_path(name: &str) -> PathBuf {
+pub(super) fn unique_temp_path(name: &str) -> PathBuf {
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_nanos())
@@ -13,7 +13,7 @@ fn unique_temp_path(name: &str) -> PathBuf {
     std::env::temp_dir().join(format!("hc-tui-{name}-{}-{nanos}", std::process::id()))
 }
 
-fn run_argv(repo: &Path, args: &[String]) {
+pub(super) fn run_argv(repo: &Path, args: &[String]) {
     let status = std::process::Command::new(&args[0])
         .args(&args[1..])
         .current_dir(repo)
@@ -22,13 +22,13 @@ fn run_argv(repo: &Path, args: &[String]) {
     assert!(status.success(), "command failed: {}", args.join(" "));
 }
 
-fn run_git(repo: &Path, args: &[&str]) {
+pub(super) fn run_git(repo: &Path, args: &[&str]) {
     let mut argv = vec!["git".to_owned()];
     argv.extend(args.iter().map(|s| (*s).to_owned()));
     run_argv(repo, &argv);
 }
 
-fn create_committed_repo(name: &str) -> PathBuf {
+pub(super) fn create_committed_repo(name: &str) -> PathBuf {
     let repo = unique_temp_path(name);
     std::fs::create_dir_all(&repo).unwrap();
     // macOS temp dirs sit behind /var -> /private/var; git reports the
@@ -149,7 +149,7 @@ fn rev_parse_argv_feeds_repo_facts_on_a_real_linked_worktree() {
     let _ = std::fs::remove_dir_all(&checkout);
 }
 
-fn git_output(dir: &str, args: &[&str]) -> std::process::Output {
+pub(super) fn git_output(dir: &str, args: &[&str]) -> std::process::Output {
     std::process::Command::new("git")
         .args(["-C", dir])
         .args(args)

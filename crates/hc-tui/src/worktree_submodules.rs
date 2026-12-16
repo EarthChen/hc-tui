@@ -43,45 +43,71 @@ pub(crate) fn submodule_exists_argv(module_dir: &str) -> Vec<String> {
         .to_vec()
 }
 
-/// The commit the parent pins for a submodule path (`HEAD:<path>`).
-pub(crate) fn submodule_pinned_argv(git_dir: &str, path: &str) -> Vec<String> {
-    vec![
-        "git".to_owned(),
-        "--git-dir".to_owned(),
-        git_dir.to_owned(),
-        "rev-parse".to_owned(),
-        format!("HEAD:{path}"),
-    ]
-}
-
-/// Whether a submodule carries its own `.gitmodules` (nested submodules).
+/// Whether a submodule's `HEAD` tree carries a `.gitmodules` (nested
+/// submodules). A positive tree query: a broken repo exits non-zero
+/// instead of reading as "no nested modules".
 pub(crate) fn submodule_has_modules_argv(module_dir: &str) -> Vec<String> {
     [
         "git",
         "--git-dir",
         module_dir,
-        "cat-file",
-        "-e",
-        "HEAD:.gitmodules",
+        "ls-tree",
+        "--name-only",
+        "HEAD",
+        "--",
+        ".gitmodules",
     ]
     .map(str::to_owned)
     .to_vec()
 }
 
-/// Commits that exist nowhere else: not on a remote, and not the commit
-/// the parent pins (git fetches that by hash, so it is often on no
-/// remote branch here).
-pub(crate) fn submodule_unpushed_argv(module_dir: &str, pinned: &str) -> Vec<String> {
-    let mut argv = vec![
-        "git".to_owned(),
-        "--git-dir".to_owned(),
-        module_dir.to_owned(),
-    ];
-    argv.extend(["rev-list", "-n1", "--all", "--not", "--remotes"].map(str::to_owned));
-    if !pinned.is_empty() {
-        argv.push(pinned.to_owned());
-    }
-    argv
+/// Commits that exist nowhere else: reachable from some ref (or `HEAD`)
+/// but from no remote. The commit the parent pins gets no exemption: the
+/// parent records only its hash, so a pinned commit that was never
+/// pushed is lost with the checkout.
+pub(crate) fn submodule_unpushed_argv(module_dir: &str) -> Vec<String> {
+    ["git", "--git-dir", module_dir]
+        .into_iter()
+        .chain(["rev-list", "-n1", "--all", "--not", "--remotes"])
+        .map(str::to_owned)
+        .collect()
+}
+
+/// A submodule's own dirty state, read in its work tree with the same
+/// overrides as the checkout's status: the submodule's config (its own
+/// `status.showUntrackedFiles=no`, say) must not hide files the forced
+/// removal deletes. `--git-dir` plus `--work-tree` pins the repo, so a
+/// folder that is not a checkout never falls through to the parent's.
+pub(crate) fn submodule_status_argv(module_dir: &str, work_tree: &str) -> Vec<String> {
+    ["git", "--git-dir", module_dir, "--work-tree", work_tree]
+        .into_iter()
+        .chain([
+            "--no-optional-locks",
+            "-c",
+            "core.fsmonitor=false",
+            "status",
+            "--porcelain",
+            "--untracked-files=normal",
+            "--ignore-submodules=none",
+        ])
+        .map(str::to_owned)
+        .collect()
+}
+
+/// A submodule name that stays inside `<git dir>/modules/`: non-empty,
+/// no `..` component, no leading separator, no NUL or line break. Names
+/// come from repository content, so they are checked before they build
+/// a path.
+pub(crate) fn valid_submodule_name(name: &str) -> bool {
+    !name.is_empty()
+        && !name.starts_with(['/', '\\'])
+        && !name.contains(['\0', '\n', '\r', '\\'])
+        && !name.split('/').any(|part| part == ".." || part.is_empty())
+}
+
+/// A submodule path that stays inside its checkout: relative, no `..`.
+pub(crate) fn valid_submodule_path(path: &str) -> bool {
+    valid_submodule_name(path) && !path.contains(':')
 }
 
 #[cfg(test)]
@@ -103,23 +129,9 @@ mod tests {
     }
 
     #[test]
-    fn unpushed_rev_list_excludes_remotes_and_the_pinned_commit() {
+    fn unpushed_rev_list_excludes_remotes_only() {
         assert_eq!(
-            submodule_unpushed_argv("/repo/.git/modules/sub", "abc123"),
-            [
-                "git",
-                "--git-dir",
-                "/repo/.git/modules/sub",
-                "rev-list",
-                "-n1",
-                "--all",
-                "--not",
-                "--remotes",
-                "abc123"
-            ]
-        );
-        assert_eq!(
-            submodule_unpushed_argv("/repo/.git/modules/sub", ""),
+            submodule_unpushed_argv("/repo/.git/modules/sub"),
             [
                 "git",
                 "--git-dir",
@@ -131,6 +143,20 @@ mod tests {
                 "--remotes"
             ]
         );
+    }
+
+    #[test]
+    fn names_and_paths_stay_inside_their_parent() {
+        for ok in ["sub", "vendor/lib core", "a/b"] {
+            assert!(valid_submodule_name(ok), "{ok}");
+            assert!(valid_submodule_path(ok), "{ok}");
+        }
+        for bad in [
+            "", "..", "../x", "a/../b", "/abs", "a//b", "a\\b", "a\nb", "a/",
+        ] {
+            assert!(!valid_submodule_name(bad), "{bad:?}");
+        }
+        assert!(!valid_submodule_path("C:/x"));
     }
 
     #[test]

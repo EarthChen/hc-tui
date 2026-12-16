@@ -18,7 +18,7 @@ impl App {
         let busy = self.worktree.as_ref().is_some_and(WorktreeOverlay::busy);
         if combo.code == KeyCode::Esc {
             if !busy {
-                self.worktree = None;
+                self.dismiss_worktree();
             }
             return;
         }
@@ -117,7 +117,7 @@ impl App {
                 let busy = self.worktree.as_ref().is_some_and(WorktreeOverlay::busy);
                 if contains(self.worktree_hits.cancel) {
                     if !busy {
-                        self.worktree = None;
+                        self.dismiss_worktree();
                     }
                 } else if contains(self.worktree_hits.search) {
                     if let Some(WorktreeOverlay::Open(open)) = &mut self.worktree {

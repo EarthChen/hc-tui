@@ -263,7 +263,7 @@ impl App {
             return None;
         }
         if self.worktree.is_some() {
-            self.worktree_key(&press);
+            self.worktree_key(key);
             return None;
         }
         if self.global_menu.is_some() {

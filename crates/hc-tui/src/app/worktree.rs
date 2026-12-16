@@ -32,13 +32,16 @@ pub(super) struct WorktreeStep {
     pub seq: u64,
 }
 
-/// Where a worktree action started: the core and the endpoint whose
-/// workspace it targets. Workspace ids are only unique within their
-/// endpoint, and a core change invalidates every path and terminal
-/// address the action collected.
+/// Where a worktree action started: the core, the endpoint whose
+/// workspace it targets and the machine that workspace runs on.
+/// Workspace ids are only unique within their endpoint, and a core
+/// change invalidates every path and terminal address the action
+/// collected. The machine is resolved once: a later lookup could miss a
+/// workspace that vanished and read as the local host (`None`).
 pub(super) struct WorktreeOrigin {
     pub core: String,
     pub endpoint: ClientEndpointId,
+    pub machine: Option<String>,
 }
 
 impl App {
@@ -107,7 +110,13 @@ impl App {
             return;
         }
         let machine = self.workspace_machine_in(Some(&endpoint), workspace_id);
-        self.worktree_origin = Some(WorktreeOrigin { core, endpoint });
+        // No wait from an earlier action carries over.
+        self.worktree_remove_wait = None;
+        self.worktree_origin = Some(WorktreeOrigin {
+            core,
+            endpoint,
+            machine: machine.clone(),
+        });
         self.submit_worktree_step(
             WorktreePending::Prepare,
             Action::WorktreePrepare {
@@ -161,6 +170,23 @@ impl App {
         }
     }
 
+    /// The user leaves the overlay: it, the remove wait and the origin
+    /// go together, so a timed-out wait never carries to another
+    /// workspace's action.
+    pub(super) fn dismiss_worktree(&mut self) {
+        self.worktree = None;
+        self.worktree_remove_wait = None;
+        self.worktree_origin = None;
+    }
+
+    /// Take the step in flight when `seq` answers it; false for an
+    /// outcome nobody waits for (a cancelled action's late answer).
+    pub(super) fn take_worktree_step(&mut self, seq: u64) -> bool {
+        self.worktree_pending
+            .take_if(|step| step.seq == seq)
+            .is_some()
+    }
+
     /// End the action: the overlay, every busy marker and the origin go,
     /// and the notice says why.
     pub(super) fn cancel_worktree(&mut self, reason: &str) {
@@ -207,11 +233,16 @@ impl App {
         let Some(snapshot) = self.endpoint_snapshot(endpoint) else {
             return String::new();
         };
-        for pane in snapshot
+        // The selected pane first, like the branch probe: the folder the
+        // sidebar's branch came from is the one the action resolves.
+        let selected = self.focused.as_deref();
+        let mut panes: Vec<_> = snapshot
             .panes
             .iter()
             .filter(|p| p.workspace_id == workspace_id)
-        {
+            .collect();
+        panes.sort_by_key(|p| Some(p.pane_id.as_str()) != selected);
+        for pane in panes {
             if let Some(term) = self.view.inventory.get(&pane.pane_id)
                 && let Some(folder) = crate::workspace_branch::folder(term)
             {
@@ -287,8 +318,22 @@ impl App {
         if self.dialog.is_some() || self.navigator.is_some() || self.settings.is_some() {
             return;
         }
-        let endpoint = self.worktree_origin.as_ref().map(|o| &o.endpoint);
-        let machine = self.workspace_machine_in(endpoint, workspace_id);
+        // The workspace the action started from is gone: nothing left to
+        // open from or to remove. Never fall back to the local host.
+        let gone = self.origin_snapshot().is_none_or(|snapshot| {
+            !snapshot
+                .workspaces
+                .iter()
+                .any(|w| w.workspace_id == workspace_id)
+        });
+        let machine = self
+            .worktree_origin
+            .as_ref()
+            .and_then(|origin| origin.machine.clone());
+        if gone {
+            self.cancel_worktree("The workspace is no longer there");
+            return;
+        }
         match prep.kind {
             WorktreeKind::New => {
                 let seed = std::time::SystemTime::now()
@@ -353,7 +398,7 @@ impl App {
         if self.worktree_outcome_stale(core) {
             return;
         }
-        self.worktree = None;
+        self.dismiss_worktree();
         self.open_worktree_workspace(machine, path);
     }
 
@@ -443,7 +488,7 @@ impl App {
         };
         let entry = open.entries[index].clone();
         let machine = open.machine.clone();
-        self.worktree = None;
+        self.dismiss_worktree();
         if let Some(workspace_id) = entry.open_workspace_id {
             self.focus_workspace_by_id(machine.as_deref(), &workspace_id);
         } else {

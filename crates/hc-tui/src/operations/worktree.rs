@@ -282,10 +282,13 @@ pub(super) async fn prepare(
                 return Err(list.error("git worktree list failed"));
             }
             prep.locked = worktree::registered_checkout(&list.stdout, &prep.facts.top)?.locked;
-            let (submodules, unpushed) =
-                super::worktree_submodules::unpushed_submodules(&git, &prep.facts.top).await?;
-            prep.submodules = submodules;
-            prep.unpushed = unpushed;
+            let report =
+                super::worktree_submodules::check_submodules(&git, &prep.facts.top).await?;
+            // A submodule's own files go with the checkout like any
+            // other file the status shows.
+            prep.dirty |= !report.dirty.is_empty();
+            prep.submodules = report.count;
+            prep.unpushed = report.unpushed;
         }
     }
     Ok(Outcome::WorktreePrepared {
@@ -361,8 +364,9 @@ async fn recheck(
     if !status.ok() {
         return Err(status.error("git status failed"));
     }
-    let dirty = !status.stdout.trim().is_empty();
-    let (mods, unpushed) = super::worktree_submodules::unpushed_submodules(git, path).await?;
+    let report = super::worktree_submodules::check_submodules(git, path).await?;
+    let dirty = !status.stdout.trim().is_empty() || !report.dirty.is_empty();
+    let (mods, unpushed) = (report.count, report.unpushed);
     let changed = (dirty && !consent.dirty)
         || unpushed.iter().any(|name| !consent.unpushed.contains(name))
         || mods > consent.submodules;

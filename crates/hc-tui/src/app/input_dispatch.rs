@@ -19,6 +19,10 @@ impl App {
         match ev {
             UiEvent::Resize { cols, rows } => {
                 self.area = (cols, rows);
+                // Last frame's overlay hit rectangles no longer match
+                // the screen: the next draw rebuilds them, and a stale
+                // "confirmation visible" never confirms a deletion.
+                self.worktree_hits = Default::default();
                 self.popup_resize();
                 if let Some(geometry) = crate::mouse_geometry::HostGeometry::current() {
                     let pitch = (

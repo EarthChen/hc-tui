@@ -71,6 +71,9 @@ pub(super) struct RemoveAnswers {
     /// the branch probe saw a linked one.
     pub(super) prepare_sees_main: bool,
     pub(super) unpushed: bool,
+    /// What a submodule's own `git status` prints (asked with
+    /// `--work-tree`, apart from the checkout's status calls).
+    pub(super) submodule_status: String,
 }
 
 impl RemoveAnswers {
@@ -89,6 +92,7 @@ impl RemoveAnswers {
             config_failure: None,
             prepare_sees_main: false,
             unpushed: false,
+            submodule_status: String::new(),
         }
     }
 
@@ -104,6 +108,9 @@ impl RemoveAnswers {
         let has = |s: &str| argv.iter().any(|a| a == s);
         if argv.first().is_some_and(|p| p == "sh") {
             return ran(0, false, "/home/user", "");
+        }
+        if has("status") && has("--work-tree") {
+            return ran(0, false, &self.submodule_status, "");
         }
         if has("status") {
             let n = self.status_calls.fetch_add(1, Ordering::SeqCst);
@@ -144,14 +151,11 @@ impl RemoveAnswers {
                 None => ran(1, false, "", ""),
             };
         }
-        if has("cat-file") {
-            return ran(1, false, "", "");
+        if has("ls-tree") {
+            return ran(0, false, "", "");
         }
         if has("rev-list") {
             return ran(0, false, if self.unpushed { "def\n" } else { "" }, "");
-        }
-        if argv.iter().any(|a| a.starts_with("HEAD:")) {
-            return ran(0, false, "abc\n", "");
         }
         if has("rev-parse") && has("--git-dir") {
             return ran(0, false, ".git/modules/sub\n", "");

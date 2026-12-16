@@ -26,6 +26,10 @@ pub(super) struct RemoveWait {
     /// The store request that closes the terminals: its error answers
     /// the wait.
     pub close_seq: u64,
+    /// The close request succeeded. The git removal needs this as well
+    /// as the terminals leaving the inventory: a failed `doc.set` can
+    /// leave the layout pointing at a space whose programs still run.
+    pub closed: bool,
 }
 
 impl App {
@@ -37,10 +41,15 @@ impl App {
         prep: &crate::operations::WorktreePrep,
     ) {
         let force_confirmation = prep.dirty || !prep.unpushed.is_empty();
-        let endpoint = self.worktree_origin.as_ref().map(|o| &o.endpoint);
+        // The machine the action started on: a lookup now could miss a
+        // workspace that vanished meanwhile and read as the local host.
+        let machine = self
+            .worktree_origin
+            .as_ref()
+            .and_then(|origin| origin.machine.clone());
         self.worktree = Some(WorktreeOverlay::Remove(WorktreeRemove {
             workspace_id: workspace_id.to_owned(),
-            machine: self.workspace_machine_in(endpoint, workspace_id),
+            machine,
             repo_root: prep.facts.main.clone(),
             path: prep.facts.top.clone(),
             dirty: prep.dirty,
@@ -72,7 +81,7 @@ impl App {
         }
         remove.error = None;
         if retry {
-            if self.worktree_wait_has_live() {
+            if !self.worktree_wait_settled() {
                 if let Some(wait) = &mut self.worktree_remove_wait {
                     wait.deadline = Some(Instant::now() + REMOVE_WAIT);
                 }
@@ -135,6 +144,7 @@ impl App {
                 addresses: ids,
                 deadline: Some(Instant::now() + REMOVE_WAIT),
                 close_seq: self.actions_submitted,
+                closed: false,
             });
         } else {
             self.release_worktree_busy();
@@ -209,7 +219,7 @@ impl App {
         let Some(deadline) = wait.deadline else {
             return;
         };
-        if !self.worktree_wait_has_live() {
+        if self.worktree_wait_settled() {
             self.worktree_remove_wait = None;
             self.submit_worktree_remove_git();
         } else if now >= deadline
@@ -226,16 +236,30 @@ impl App {
         }
     }
 
-    /// Any close-and-wait address still living in the inventory.
-    fn worktree_wait_has_live(&self) -> bool {
+    /// The close succeeded and every close-and-wait address left the
+    /// inventory (or stopped living).
+    fn worktree_wait_settled(&self) -> bool {
         self.worktree_remove_wait.as_ref().is_some_and(|wait| {
-            wait.addresses.iter().any(|id| {
-                self.view
-                    .inventory
-                    .get(id)
-                    .is_some_and(|t| t.state == "live")
-            })
+            wait.closed
+                && !wait.addresses.iter().any(|id| {
+                    self.view
+                        .inventory
+                        .get(id)
+                        .is_some_and(|t| t.state == "live")
+                })
         })
+    }
+
+    /// Request `seq` succeeded: when it is the wait's close, the wait may
+    /// now settle.
+    pub(super) fn on_worktree_close_done(&mut self, seq: u64) {
+        let Some(wait) = &mut self.worktree_remove_wait else {
+            return;
+        };
+        if wait.close_seq == seq {
+            wait.closed = true;
+            self.tick_worktree_remove(Instant::now());
+        }
     }
 
     /// The checkout was removed: close the overlay. The Close action's
@@ -244,8 +268,7 @@ impl App {
         if self.worktree_outcome_stale(core) {
             return;
         }
-        self.worktree = None;
-        self.worktree_remove_wait = None;
+        self.dismiss_worktree();
     }
 
     /// Risk appeared since the overlay opened: show the new warnings and
@@ -283,6 +306,9 @@ impl App {
             if crate::worktree::is_dirty_remove_error(error) && !remove.force_confirmation {
                 remove.force_confirmation = true;
                 remove.error = None;
+                // The button text changed: the next frame must show it
+                // before Enter can confirm.
+                self.worktree_hits.confirm_visible = false;
             } else {
                 remove.error = Some(error.to_owned());
             }

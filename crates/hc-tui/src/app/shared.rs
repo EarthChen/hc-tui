@@ -77,6 +77,11 @@ impl App {
         // action submitted `seq`-th.
         self.actions_completed += 1;
         let seq = self.actions_completed;
+        // The remove wait needs the close to succeed as well as the
+        // terminals to leave the inventory.
+        if matches!(result, Some(Ok(_))) {
+            self.on_worktree_close_done(seq);
+        }
         match result {
             Some(Ok(Outcome::Ran(terminal, created_ms))) => {
                 self.on_popup_spawned(terminal, created_ms)
@@ -93,24 +98,28 @@ impl App {
                 workspace_id,
                 prep,
             })) => {
-                self.worktree_pending = None;
-                self.on_worktree_prepared(&core, &workspace_id, *prep);
+                if self.take_worktree_step(seq) {
+                    self.on_worktree_prepared(&core, &workspace_id, *prep);
+                }
             }
             Some(Ok(Outcome::WorktreeAdded {
                 core,
                 path,
                 machine,
             })) => {
-                self.worktree_pending = None;
-                self.on_worktree_added(&core, &path, machine);
+                if self.take_worktree_step(seq) {
+                    self.on_worktree_added(&core, &path, machine);
+                }
             }
             Some(Ok(Outcome::WorktreeRemoveChecked { core })) => {
-                self.worktree_pending = None;
-                self.on_worktree_remove_checked(&core);
+                if self.take_worktree_step(seq) {
+                    self.on_worktree_remove_checked(&core);
+                }
             }
             Some(Ok(Outcome::WorktreeRemoved { core })) => {
-                self.worktree_pending = None;
-                self.on_worktree_removed(&core);
+                if self.take_worktree_step(seq) {
+                    self.on_worktree_removed(&core);
+                }
             }
             Some(Ok(Outcome::WorktreeRemoveChanged {
                 core,
@@ -118,8 +127,9 @@ impl App {
                 unpushed,
                 submodules,
             })) => {
-                self.worktree_pending = None;
-                self.on_worktree_remove_changed(&core, dirty, unpushed, submodules);
+                if self.take_worktree_step(seq) {
+                    self.on_worktree_remove_changed(&core, dirty, unpushed, submodules);
+                }
             }
             Some(Ok(Outcome::Written(written)))
                 if self
