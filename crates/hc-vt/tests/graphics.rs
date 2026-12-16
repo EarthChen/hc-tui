@@ -149,6 +149,19 @@ fn an_unchanged_cell_pitch_leaves_synchronized_output_alone() {
 }
 
 #[test]
+fn turning_graphics_on_for_a_live_terminal_leaves_synchronized_output_alone() {
+    let mut vt = Vt::new(80, 24, 0);
+    // A live pane has been sized already, so the terminal knows its pitch.
+    vt.resize(80, 24).unwrap();
+    vt.feed(b"\x1b[?2026h");
+    vt.enable_kitty_graphics().unwrap();
+    assert!(vt.take_replies().unwrap().is_empty());
+    vt.feed(b"\x1b[?2026$p");
+    let reply = String::from_utf8(vt.take_replies().unwrap()).unwrap();
+    assert_eq!(reply, "\x1b[?2026;1$y");
+}
+
+#[test]
 fn image_info_reports_size_and_generation_without_copying_pixels() {
     let mut vt = graphics_vt();
     draw_at_top(&mut vt);

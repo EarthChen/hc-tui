@@ -158,6 +158,30 @@ async fn only_a_changed_pitch_sends_the_in_band_size_report() {
 }
 
 #[tokio::test]
+async fn turning_graphics_on_sends_the_size_report_the_new_pitch_causes() {
+    let (mut pane, mut rx, mut accept) = rig();
+    pane.want(Some(spec(Role::Active)));
+    let mut core = serve(&mut accept, true).await;
+    step(&mut pane, &mut rx).await;
+    paint(&mut pane, &mut rx, &mut core, b"\x1b[?2048h").await;
+    let _ = read_kind(&mut core, CH, Kind::AutomaticInput).await;
+    // The pitch is stored while graphics are off; no resize reports it.
+    pane.set_host_facts(HostFacts {
+        cell_px: Some((12, 24)),
+        ..HostFacts::default()
+    });
+    no_kind(&mut core, CH, &[Kind::AutomaticInput], 30).await;
+
+    pane.set_kitty_graphics(true);
+    let report = read_kind(&mut core, CH, Kind::AutomaticInput).await;
+    assert!(
+        report.payload.starts_with(b"\x1b[48;"),
+        "{:?}",
+        report.payload
+    );
+}
+
+#[tokio::test]
 async fn an_observer_applies_host_defaults_without_sending_facts_or_input() {
     let (mut pane, mut rx, mut accept) = rig();
     pane.want(Some(spec(Role::Observe)));

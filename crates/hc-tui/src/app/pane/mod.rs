@@ -423,6 +423,8 @@ impl Pane {
         if let (Some(failure), State::Live(live)) = (failure, &mut self.state) {
             live.vt_broken = Some(failure);
         }
+        // A VT that took the cell pitch can answer an in-band size report.
+        self.send_host_fact_replies();
     }
 
     /// `[advanced] attach_history_lines`: the scrollback a cold attach

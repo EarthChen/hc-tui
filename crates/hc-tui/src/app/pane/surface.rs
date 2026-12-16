@@ -39,7 +39,7 @@ impl Pane {
     /// A new cell pitch resizes the VT, which can answer a program that
     /// asked for in-band size reports. Those replies take the normal
     /// automatic-reply path; only the active viewer answers.
-    fn send_host_fact_replies(&mut self) {
+    pub(super) fn send_host_fact_replies(&mut self) {
         let State::Live(live) = &mut self.state else {
             return;
         };

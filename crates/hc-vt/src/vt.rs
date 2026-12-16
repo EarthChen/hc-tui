@@ -67,6 +67,9 @@ pub struct Vt {
     /// Set by `enable_kitty_graphics`: the cell pitch then also sizes the
     /// terminal's pixel geometry, which image placements scale by.
     pub(crate) kitty_graphics: bool,
+    /// The cell pitch the terminal's pixel geometry was last set from; a
+    /// resize sets it, and `None` until the first one.
+    pub(crate) applied_cell: Option<(u32, u32)>,
 }
 
 impl Vt {
@@ -117,6 +120,7 @@ impl Vt {
             overscan: 0,
             content_revision: 0,
             kitty_graphics: false,
+            applied_cell: None,
         };
         let ud: *const Hooks = &*vt.hooks;
         unsafe {
@@ -216,7 +220,10 @@ impl Vt {
             )
         };
         (rc == ffi::SUCCESS)
-            .then(|| self.content_revision = self.content_revision.saturating_add(1))
+            .then(|| {
+                self.applied_cell = Some(self.hooks.cell);
+                self.content_revision = self.content_revision.saturating_add(1);
+            })
             .ok_or(Error::Ghostty(rc))
     }
 

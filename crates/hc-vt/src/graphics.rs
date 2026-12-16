@@ -101,7 +101,17 @@ impl Vt {
         // Placement sizes need the terminal's pixel geometry, which a new
         // terminal only learns from a resize with a cell size.
         self.kitty_graphics = true;
+        // A resize ends synchronized output and can emit a size report, so
+        // a terminal that already has this pitch must not get another.
+        if self.applied_cell == Some(self.cell_px()) {
+            return Ok(());
+        }
         self.apply_cell_px()
+    }
+
+    /// Whether this terminal stores kitty images.
+    pub fn kitty_graphics_enabled(&self) -> bool {
+        self.kitty_graphics
     }
 
     /// Stop accepting kitty graphics: stored images go and programs see a
@@ -124,7 +134,9 @@ impl Vt {
     pub(crate) fn apply_cell_px(&mut self) -> Result<(), Error> {
         let (cols, rows) = self.size()?;
         let (width, height) = self.cell_px();
-        check(unsafe { ffi::ghostty_terminal_resize(self.raw, cols, rows, width, height) })
+        check(unsafe { ffi::ghostty_terminal_resize(self.raw, cols, rows, width, height) })?;
+        self.applied_cell = Some((width, height));
+        Ok(())
     }
 
     fn kitty_graphics_handle(&self) -> Result<ffi::KittyGraphics, Error> {
