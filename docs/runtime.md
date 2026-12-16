@@ -170,6 +170,42 @@ methods or unknown owned document schemas produce a visible reason before
 creation or close. Actions run on a bounded worker; only explicit CAS
 conflicts retry. An ambiguous creation/write is never automatically replayed.
 
+## Inline images (kitty graphics)
+
+`[terminal] kitty_graphics = true` shows the images a pane's program draws with the kitty graphics protocol, such as
+`kitten icat` or an agent that renders pictures. The old `[experimental] kitty_graphics` key is an alias; when both
+are set, `[terminal]` wins. The setting is **off by default**, unlike herdr 0.9.5, until images are hidden behind
+popups and floating panes (see [parity](parity.md#known-differences)).
+
+How it works:
+
+- The pane's VT (libghostty-vt) parses and stores the images. With the setting off, the VT stores none and answers
+  an image query as a terminal without image support, so programs fall back to text.
+- Each frame, hc-tui reads the visible placements of every displayed pane, crops them to the pane's content area and
+  sends the host terminal the commands for what changed: an upload once per image, a placement when it moves or
+  changes, a delete when it goes. A quiet screen sends nothing.
+- The commands ride inside the frame's synchronized-output block, after the final cursor position, wrapped in cursor
+  save and restore. A full clear of the host screen, for example after a resize, sends every image again.
+- The host terminal draws the pixels, so it must support kitty graphics (for example Ghostty and kitty). hc-tui does not
+  probe for it. Host image ids start at 10000.
+- The program's answer to an image command travels to the core as an automatic reply, like any other terminal
+  answer: `AUTOMATIC_INPUT` when the core and the attach both negotiated it, ordinary input otherwise.
+- The setting applies to panes attached after it changes. A reload does not change a VT that already exists.
+
+Limits of this first version:
+
+- **Local panes, direct uploads only.** A program that asks the terminal to read a file or shared memory (`t=f`,
+  `t=t`, `t=s`) gets an error reply. The client never reads a file a pane program names.
+- **No occlusion.** Popups, menus and floating panes do not hide images behind them. Images are cropped to their own
+  pane only.
+- **No Unicode placeholders.** A placement made of placeholder cells stays blank.
+- **No history for a late viewer.** The core keeps no pixels, so a client that attaches later does not see images
+  drawn earlier, and each client shows only what it was attached for. With several viewers every one answers and
+  draws on its own.
+- **Memory.** Each pane's VT keeps up to 64 MiB of image data, and a decoded PNG may not exceed 64 MiB. Cached
+  observers keep their images too.
+- Scrolling an image out of view frees its upload; scrolling back sends it again.
+
 ## Diagnostics snapshot
 
 Set `HC_TUI_DIAG=<path>` when starting the client to make it explain itself.

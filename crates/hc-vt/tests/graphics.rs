@@ -173,3 +173,18 @@ fn image_info_reports_size_and_generation_without_copying_pixels() {
     assert_ne!(vt.kitty_image_info(7).unwrap().generation, before);
     assert!(vt.kitty_image_info(99).is_none());
 }
+
+#[test]
+fn a_program_cannot_make_the_client_read_files() {
+    let mut vt = graphics_vt();
+    // `t=f` names a file for the terminal to read; the payload is the
+    // base64 of `/etc/hosts`. Only direct uploads are accepted.
+    vt.feed(&apc("a=T,t=f,f=100,i=5", "L2V0Yy9ob3N0cw=="));
+    vt.feed(&apc("a=T,t=t,f=100,i=6", "L2V0Yy9ob3N0cw=="));
+    vt.feed(&apc("a=T,t=s,f=100,i=8", "L2V0Yy9ob3N0cw=="));
+    let reply = String::from_utf8(vt.take_replies().unwrap()).unwrap();
+    assert!(!reply.contains("OK"), "{reply:?}");
+    assert!(vt.kitty_image(5).is_none() && vt.kitty_image(6).is_none());
+    assert!(vt.kitty_image(8).is_none());
+    assert!(vt.kitty_placements().unwrap().is_empty());
+}
