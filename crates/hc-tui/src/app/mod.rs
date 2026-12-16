@@ -258,6 +258,10 @@ pub struct App {
     /// The worker-peek overlay — herdr-app's `terminal-peek`.
     peek: Option<popup::PeekState>,
     sched: sched::Scheduler,
+    /// What the host terminal holds of pane images (`terminal.kitty_graphics`).
+    graphics: crate::kitty_graphics::HostGraphics,
+    /// Placements the last composed frame wants shown.
+    graphics_frame: Vec<crate::kitty_graphics::Wanted>,
     /// The focused terminal address (Normal-mode spec).
     focused: Option<String>,
     /// The terminal to restore on navigate cancel.

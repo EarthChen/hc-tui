@@ -38,7 +38,7 @@ pub trait FrameCursor {
     /// it between composing the frame and applying the buffer.
     fn set_frame_cursor(&mut self, _cursor: HostCursor) {}
     /// Whether the upcoming frame owes a full host screen clear (`2J`),
-    /// which also clears host-side OSC 8 state.
+    /// which also clears host-side OSC 8 state and drops the host's images.
     fn clear_owed(&self) -> bool {
         false
     }
@@ -56,6 +56,9 @@ pub trait FrameCursor {
     fn emitted(&self) -> bool {
         true
     }
+    /// Kitty graphics commands for the upcoming frame. `AnsiBackend`
+    /// writes them inside the synchronized block; other backends drop them.
+    fn set_frame_graphics(&mut self, _commands: Vec<u8>) {}
 }
 
 impl FrameCursor for ratatui::backend::TestBackend {}
@@ -108,6 +111,8 @@ pub struct AnsiBackend<W: Write> {
     /// Cells whose hyperlink changed since the last frame, sorted by `(y, x)`,
     /// emitted if ratatui's own cell diff did not already repaint them.
     link_repaints: Vec<(u16, u16, Cell)>,
+    /// Kitty graphics commands the current frame carries.
+    graphics: Vec<u8>,
 }
 
 impl<W: Write> AnsiBackend<W> {
@@ -124,6 +129,7 @@ impl<W: Write> AnsiBackend<W> {
             emitted: false,
             pending_links: crate::hyperlinks::ScreenHyperlinks::default(),
             link_repaints: Vec::new(),
+            graphics: Vec::new(),
         }
     }
 
@@ -150,6 +156,9 @@ impl<W: Write> FrameCursor for AnsiBackend<W> {
     }
     fn emitted(&self) -> bool {
         self.emitted
+    }
+    fn set_frame_graphics(&mut self, commands: Vec<u8>) {
+        self.graphics = commands;
     }
 }
 
@@ -299,7 +308,12 @@ impl<W: Write> Backend for AnsiBackend<W> {
             self.emitted = false;
             return Ok(());
         };
-        if self.cells == 0 && !self.frame_clear && self.emitted_cursor == Some(cursor) {
+        let graphics = std::mem::take(&mut self.graphics);
+        if self.cells == 0
+            && !self.frame_clear
+            && graphics.is_empty()
+            && self.emitted_cursor == Some(cursor)
+        {
             self.frame.clear();
             self.emitted = false;
             return Ok(());
@@ -317,6 +331,13 @@ impl<W: Write> Backend for AnsiBackend<W> {
             b"\x1b[?25l"
         };
         self.frame.extend_from_slice(vis);
+        if !graphics.is_empty() {
+            // Save and restore keep the commands' cursor moves off the
+            // final cursor.
+            self.frame.extend_from_slice(b"\x1b7");
+            self.frame.extend_from_slice(&graphics);
+            self.frame.extend_from_slice(b"\x1b8");
+        }
         self.frame.extend_from_slice(b"\x1b[?2026l");
         let _ = write!(self.frame, "\x1b[{};{}H", cursor.y + 1, cursor.x + 1);
         self.frame.extend_from_slice(vis);

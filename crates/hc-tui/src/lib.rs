@@ -20,6 +20,7 @@ pub mod diag;
 pub mod host;
 pub(crate) mod hyperlinks;
 pub mod input;
+mod kitty_graphics;
 pub mod preferences;
 pub mod project;
 pub mod restart;

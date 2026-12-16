@@ -20,6 +20,7 @@ mod float_takeover;
 mod floats;
 mod floats_lifecycle;
 mod global_menu;
+mod host_images;
 mod hyperlinks;
 mod image_paste;
 mod image_paste_off_loop;

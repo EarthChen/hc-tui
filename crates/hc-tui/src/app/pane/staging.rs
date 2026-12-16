@@ -125,6 +125,11 @@ impl Pane {
             });
         } else {
             let mut vt = Vt::new(live.core_grid.0, live.core_grid.1, self.scrollback_bytes);
+            if self.kitty_graphics
+                && let Err(error) = vt.enable_kitty_graphics()
+            {
+                live.vt_broken = Some(format!("kitty graphics: {error}"));
+            }
             let initial = events::seed_host(&mut vt, &self.host);
             live.staging = Some(Staging::Cold(Box::new(ColdStaging { vt, initial })));
         }
@@ -268,7 +273,9 @@ impl Pane {
                     self.vt_current = true;
                     resize_to_core_grid(&mut self.vt, live);
                     if let Some(vt) = self.vt.as_mut() {
-                        vt.feed(&bytes);
+                        // The replay carries no pixels: erase around the
+                        // images the program is still showing.
+                        vt.feed(&warm_images::keep_images(vt, &bytes));
                         drain_paint_vt(
                             vt,
                             active_role,

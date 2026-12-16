@@ -265,6 +265,11 @@ pub async fn run(endpoint: &Endpoint, env: &Env) -> Result<Option<PathBuf>, Stri
         })
     });
     let mouse_capture = shell.mouse_capture;
+    // Guard declared before the app and the terminal: they drop first (the
+    // app frees its host images then), the guard restores raw mode/modes/
+    // cursor last — on success, error and panic paths alike.
+    let mut guard =
+        crate::term::TermGuard::enter(mouse_capture).map_err(|e| format!("terminal setup: {e}"))?;
     let probe = Arc::new(Probe {
         publish_panes: crate::diag::requested(env),
         ..Probe::default()
@@ -289,11 +294,6 @@ pub async fn run(endpoint: &Endpoint, env: &Env) -> Result<Option<PathBuf>, Stri
             || env.get(std::ffi::OsStr::new("SSH_TTY")).is_some(),
     );
 
-    // Guard declared before the terminal: the terminal drops first,
-    // the guard restores raw mode/modes/cursor last — on success,
-    // error and panic paths alike.
-    let mut guard =
-        crate::term::TermGuard::enter(mouse_capture).map_err(|e| format!("terminal setup: {e}"))?;
     let backend =
         crate::ansi::AnsiBackend::new(HostOutput::new(std::io::stdout(), Arc::clone(&probe)));
     let mut terminal = ratatui::Terminal::new(backend).map_err(|e| format!("terminal: {e}"))?;

@@ -225,6 +225,8 @@ pub fn draw(app: &mut App, frame: &mut ratatui::Frame, now: Instant) {
     // pre-marked, so the final marking pass can skip their interiors.
     let mut cached_rects = Vec::with_capacity(pane_infos.len());
     let mut frame_links = crate::hyperlinks::ScreenHyperlinks::default();
+    let show_images = app.shell.kitty_graphics;
+    let mut graphics_frame = Vec::new();
     for info in &pane_infos {
         let Some((content, track, scroll)) = app
             .displayed_pane(&info.id)
@@ -250,6 +252,9 @@ pub fn draw(app: &mut App, frame: &mut ratatui::Frame, now: Instant) {
         let (wish, cells_read, used_cache) =
             draw_terminal_counted(pane, content, buf, now, suppressed);
         probe.cells_painted.fetch_add(cells_read, Ordering::Relaxed);
+        if show_images && let Some(vt) = pane.vt_ref() {
+            crate::kitty_graphics::collect(&mut graphics_frame, &info.id, content, vt);
+        }
         if used_cache {
             for span in pane.cached_hyperlinks() {
                 frame_links.insert_span(content, span);
@@ -321,6 +326,13 @@ pub fn draw(app: &mut App, frame: &mut ratatui::Frame, now: Instant) {
             info.is_focused,
         );
     }
+    // A retained VT keeps its picture while its machine is away; the
+    // placeholder draws over it, so the host must show none.
+    app.graphics_frame = if super::notices::machine_placeholder_shows(app) {
+        Vec::new()
+    } else {
+        graphics_frame
+    };
     let link_cells_before: Vec<(u16, u16, ratatui::buffer::Cell)> = frame_links
         .coords()
         .filter_map(|(x, y)| buf.cell((x, y)).map(|c| (x, y, c.clone())))
