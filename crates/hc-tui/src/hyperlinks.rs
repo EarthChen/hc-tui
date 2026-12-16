@@ -111,10 +111,7 @@ fn scan_url_end(line: &str, start: usize) -> usize {
 
 fn trim_trailing_url_punctuation(candidate: &str) -> usize {
     let mut trimmed = candidate;
-    loop {
-        let Some(last) = trimmed.chars().next_back() else {
-            break;
-        };
+    while let Some(last) = trimmed.chars().next_back() {
         let drop = match last {
             '.' | ',' | ';' | ':' | '!' | '?' => true,
             ')' => unmatched_closer(trimmed, '(', ')'),
