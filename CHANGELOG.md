@@ -6,6 +6,10 @@ All notable changes to hc-tui are documented here. The format follows
 
 ## Unreleased
 
+### Added
+
+- `hc-tui --skill` prints an Agent Skill manual for coding agents that run in an hc terminal: what hc-tui is, which commands are safe, where a terminal is placed, how to run a team of agents in one space with a worktree each, and how to change the config. It never connects to a core. The same file, `skills/hc-tui/SKILL.md`, is the installable skill (#154).
+
 ## 0.1.40 — 2026-12-16
 
 ### Added
