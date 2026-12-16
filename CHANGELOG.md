@@ -8,7 +8,7 @@ All notable changes to hc-tui are documented here. The format follows
 
 ### Added
 
-- Inline images from pane programs (issue #147), matching the herdr TUI's kitty graphics for local panes. Set `[terminal] kitty_graphics = true` (the old `[experimental] kitty_graphics` still works) in a host terminal that supports kitty graphics, such as Ghostty or kitty, and `kitten icat` or an agent that draws pictures shows them in its pane. PNG, RGB and RGBA uploads are decoded by the pane's VT, cropped to the pane and re-sent to the host only when they change. The setting is off by default, unlike herdr 0.9.5: images do not yet hide behind popups or floating panes, and a program that asks the terminal to read a file gets an error reply. See [runtime](docs/runtime.md#inline-images-kitty-graphics).
+- Inline images from pane programs (issue #147), matching the herdr TUI's kitty graphics. Set `[terminal] kitty_graphics = true` (the old `[experimental] kitty_graphics` still works) in a host terminal that supports kitty graphics, such as Ghostty or kitty, and `kitten icat` or an agent that draws pictures shows them in its pane. PNG, RGB and RGBA uploads are decoded by the pane's VT, cropped to the pane and re-sent to the host only when they change. The setting is off by default, unlike herdr 0.9.5: images do not yet hide behind popups or floating panes, and a program that asks the terminal to read a file gets an error reply. See [runtime](docs/runtime.md#inline-images-kitty-graphics).
 
 ### Fixed
 

@@ -181,30 +181,49 @@ How it works:
 
 - The pane's VT (libghostty-vt) parses and stores the images. With the setting off, the VT stores none and answers
   an image query as a terminal without image support, so programs fall back to text.
-- Each frame, hc-tui reads the visible placements of every displayed pane, crops them to the pane's content area and
+- Each frame, hc-tui reads the visible placements of every pane in the tiled layout, crops them to the pane's content area and
   sends the host terminal the commands for what changed: an upload once per image, a placement when it moves or
   changes, a delete when it goes. A quiet screen sends nothing.
 - The commands ride inside the frame's synchronized-output block, after the final cursor position, wrapped in cursor
-  save and restore. A full clear of the host screen, for example after a resize, sends every image again.
+  save and restore. A full clear of the host screen, for example after a resize, frees every uploaded image and
+  sends them again, because some hosts keep stored images through a clear. When hc-tui exits it frees them too, before
+  it leaves the alternate screen, which does not free them.
 - The host terminal draws the pixels, so it must support kitty graphics (for example Ghostty and kitty). hc-tui does not
   probe for it. Host image ids start at 10000.
 - The program's answer to an image command travels to the core as an automatic reply, like any other terminal
   answer, as `AUTOMATIC_INPUT`. When the core or the attach did not negotiate it, the image answer is dropped
   instead of being typed into the program as input; other answers still go out as ordinary input.
-- The setting applies to panes attached after it changes. A reload does not change a VT that already exists.
+- `reload-config` applies the setting to the panes in the layout at once, including their existing VTs. Turning it off
+  frees their images; turning it on affects pictures drawn from then on. An invalid `[terminal]` or `[experimental]`
+  section keeps the running value.
+- Popups, floating panes, peeks and size leases never draw images, so their programs get the answer of a terminal
+  without image support whatever the setting says.
+- A warm attach (switching back to a split whose VT stayed live) keeps the images the program still shows: hc-tui
+  rewrites the core's screen replay so it erases and re-enters the alternate screen without deleting them. An erase
+  the program sends itself still clears its images.
+- While a remote machine shows its "not connected" placeholder, its panes' images are hidden.
 
 Limits of this first version:
 
-- **Local panes, direct uploads only.** A program that asks the terminal to read a file or shared memory (`t=f`,
-  `t=t`, `t=s`) gets an error reply. The client never reads a file a pane program names.
+- **Direct uploads only.** A program that asks the terminal to read a file or shared memory (`t=f`, `t=t`, `t=s`)
+  gets an error reply. The client never reads a file a pane program names. Panes of a remote machine show images the
+  same way: the picture travels in the pane's output stream and your own terminal draws it.
 - **No occlusion.** Popups, menus and floating panes do not hide images behind them. Images are cropped to their own
   pane only.
 - **No Unicode placeholders.** A placement made of placeholder cells stays blank.
 - **No history for a late viewer.** The core keeps no pixels, so a client that attaches later does not see images
   drawn earlier, and each client shows only what it was attached for. With several viewers every one answers and
   draws on its own.
-- **Memory.** Each pane's VT keeps up to 64 MiB of image data, and a decoded PNG may not exceed 64 MiB. Cached
-  observers keep their images too.
+- **Memory.** Each pane's VT keeps up to 64 MiB of image data per screen (the primary and the alternate screen count
+  separately), and a decoded PNG may not exceed 64 MiB. The limit does not cap the transient buffers: a chunked
+  upload while it arrives (up to 16 MiB per command) and the base64 text hc-tui builds when it sends an image to the
+  host. Cached observers keep their images too.
+- **Sizes.** hc-tui always sends a placement with a size in whole cells (`c`, `r`), so an image smaller than one cell
+  grows to a cell. A placement cropped at the top is cut by whole cell rows, which ignores a pixel height that is not
+  a multiple of the cell height and the placement's `Y` offset. herdr 0.9.5 does the same.
+- **Same-id placements.** The VT reports a program's anonymous and explicit placements of one image through one id
+  space. hc-tui tells apart the ones that collide by their position; one that moves past a same-id sibling is placed
+  again once.
 - Scrolling an image out of view frees its upload; scrolling back sends it again.
 
 ## Diagnostics snapshot
