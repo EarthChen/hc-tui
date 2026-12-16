@@ -20,6 +20,8 @@ pub enum Action {
     Version,
     /// Run the official installer to upgrade; never connects.
     Upgrade,
+    /// Print the Agent Skill manual; never connects.
+    Skill,
     /// Run the client.
     Run(Options),
 }
@@ -44,6 +46,7 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Action, String> {
             "-h" | "--help" => return Ok(Action::Help),
             "-V" | "--version" => return Ok(Action::Version),
             "--upgrade" => return Ok(Action::Upgrade),
+            "--skill" => return Ok(Action::Skill),
             "--session" => {
                 let Some(value) = args.next() else {
                     return Err("--session needs a value".into());
@@ -67,6 +70,11 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Action, String> {
     }
     Ok(Action::Run(options))
 }
+
+/// The Agent Skill (`skills/hc-tui/SKILL.md`) for `--skill`, compiled in so it
+/// always matches the installed version; one file is both the installable
+/// skill and this output.
+pub const SKILL: &str = include_str!("../../../skills/hc-tui/SKILL.md");
 
 /// Version line for `--version`.
 pub fn version_text() -> String {
@@ -153,6 +161,7 @@ Options:
                          target (login kept 10 minutes)
   -h, --help             Print this help
   -V, --version          Print the version
+      --skill            Print the Agent Skill manual for coding agents
       --upgrade          Run the official installer into this binary's
                          directory (HC_TUI_INSTALL_DIR overrides) to upgrade
                          to the latest release, then restart hc-tui; a
