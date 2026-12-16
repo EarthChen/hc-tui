@@ -297,7 +297,7 @@ dependencies = [
 
 [[package]]
 name = "hc-proto"
-version = "0.1.39"
+version = "0.1.40"
 dependencies = [
  "libc",
  "serde",
@@ -308,7 +308,7 @@ dependencies = [
 
 [[package]]
 name = "hc-tui"
-version = "0.1.39"
+version = "0.1.40"
 dependencies = [
  "crossterm",
  "futures-lite",

@@ -6,15 +6,17 @@ All notable changes to hc-tui are documented here. The format follows
 
 ## Unreleased
 
+## 0.1.40 — 2026-12-16
+
 ### Added
 
-- Inline images from pane programs (issue #147), matching the herdr TUI's kitty graphics. Set `[terminal] kitty_graphics = true` (the old `[experimental] kitty_graphics` still works) in a host terminal that supports kitty graphics, such as Ghostty or kitty, and `kitten icat` or an agent that draws pictures shows them in its pane. PNG, RGB and RGBA uploads are decoded by the pane's VT, cropped to the pane and re-sent to the host only when they change. The setting is off by default, unlike herdr 0.9.5: images do not yet hide behind popups or floating panes, and a program that asks the terminal to read a file gets an error reply. See [runtime](docs/runtime.md#inline-images-kitty-graphics).
+- Inline images from pane programs (issue #147), matching the herdr TUI's kitty graphics. Set `[terminal] kitty_graphics = true` (the old `[experimental] kitty_graphics` still works) in a host terminal that supports kitty graphics, such as Ghostty or kitty, and `kitten icat` or an agent that draws pictures shows them in its pane. PNG, RGB and RGBA uploads are decoded by the pane's VT, cropped to the pane and re-sent to the host only when they change. The setting is off by default, unlike herdr 0.9.5: images do not yet hide behind popups or floating panes, and a program that asks the terminal to read a file gets an error reply. See [runtime](docs/runtime.md#inline-images-kitty-graphics) (#149).
 
 ### Fixed
 
-- A pane no longer claims to support images. Its VT answered a kitty graphics query with `OK` and kept the picture, so programs sent images that never appeared. It now stores none and answers as a terminal without image support, so programs fall back to text.
-- The navigator's `w` (`working`) filter now lists agents shown as `◌ waiting`. They matched no filter before.
-- A Claude Code agent whose turn is over but whose background shells, monitors or sub agents still run now shows `◌ waiting` instead of `working`, also when a background task record is the most urgent one. Claude keeps reporting `working` in that case; hc-tui reads its session file, which says `shell`, on local and remote machines. A new turn shows `working` again within a few seconds, about a second after its message changes, and a changing shell count never blinks `working`. Blocked still wins, a working agent in the same tab still sets the tab and workspace dot, and no notification fires.
+- A pane no longer claims to support images. Its VT answered a kitty graphics query with `OK` and kept the picture, so programs sent images that never appeared. It now stores none and answers as a terminal without image support, so programs fall back to text (#151).
+- The navigator's `w` (`working`) filter now lists agents shown as `◌ waiting`. They matched no filter before (#150).
+- A Claude Code agent whose turn is over but whose background shells, monitors or sub agents still run now shows `◌ waiting` instead of `working`, also when a background task record is the most urgent one. Claude keeps reporting `working` in that case; hc-tui reads its session file, which says `shell`, on local and remote machines. A new turn shows `working` again within a few seconds, about a second after its message changes, and a changing shell count never blinks `working`. Blocked still wins, a working agent in the same tab still sets the tab and workspace dot, and no notification fires (#150).
 
 ## 0.1.39 — 2026-12-16
 
