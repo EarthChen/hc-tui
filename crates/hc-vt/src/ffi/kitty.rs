@@ -16,7 +16,6 @@ pub const DATA_KITTY_GRAPHICS: i32 = 30;
 
 // GhosttyKittyGraphicsData.
 pub const KG_PLACEMENT_ITERATOR: i32 = 1;
-pub const KG_GENERATION: i32 = 2;
 
 // GhosttyKittyGraphicsPlacementData.
 pub const PL_IMAGE_ID: i32 = 1;

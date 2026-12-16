@@ -95,25 +95,6 @@ fn alternate_screen_has_its_own_images() {
 }
 
 #[test]
-fn generation_changes_only_when_stored_graphics_change() {
-    let mut vt = Vt::new(80, 24, 1 << 20);
-    vt.enable_kitty_graphics().unwrap();
-    let empty = vt.kitty_graphics_generation().unwrap();
-
-    draw_at_top(&mut vt);
-    let drawn = vt.kitty_graphics_generation().unwrap();
-    assert_ne!(drawn, empty);
-
-    // Scrolling moves the placement but does not touch the storage: a
-    // cache keyed on the generation may skip re-reading the pixels.
-    vt.feed(b"\x1b[24;1H\n");
-    assert_eq!(vt.kitty_graphics_generation().unwrap(), drawn);
-
-    vt.feed(&apc("a=d,d=A,q=2", ""));
-    assert_ne!(vt.kitty_graphics_generation().unwrap(), drawn);
-}
-
-#[test]
 fn rgb_upload_keeps_its_three_byte_pixels() {
     let mut vt = graphics_vt();
     // One red and one green pixel; base64 computed outside the code.

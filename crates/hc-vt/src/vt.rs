@@ -64,6 +64,9 @@ pub struct Vt {
     /// copy mode to invalidate matches/motions computed against older
     /// buffer contents. Scroll-only changes do not count.
     content_revision: u64,
+    /// Set by `enable_kitty_graphics`: the cell pitch then also sizes the
+    /// terminal's pixel geometry, which image placements scale by.
+    pub(crate) kitty_graphics: bool,
 }
 
 impl Vt {
@@ -113,6 +116,7 @@ impl Vt {
             }),
             overscan: 0,
             content_revision: 0,
+            kitty_graphics: false,
         };
         let ud: *const Hooks = &*vt.hooks;
         unsafe {
@@ -387,11 +391,13 @@ impl Vt {
     /// The pixel cell pitch reported for XTWINOPS cell-size queries —
     /// the host's truthful pitch, or the fallback when unknown.
     ///
-    /// The terminal's pixel geometry follows, so kitty image placements
-    /// scale by the same cell size.
+    /// With kitty graphics enabled the terminal's pixel geometry follows,
+    /// so image placements scale by the same cell size.
     pub fn set_cell_px(&mut self, width: u32, height: u32) {
         self.hooks.cell = (width.max(1), height.max(1));
-        self.apply_cell_px();
+        if self.kitty_graphics {
+            self.apply_cell_px();
+        }
     }
 
     /// Pushes the cell pitch into the terminal's pixel geometry. A new

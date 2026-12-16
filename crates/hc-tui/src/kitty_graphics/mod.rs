@@ -13,7 +13,7 @@ mod encode;
 #[cfg(test)]
 mod tests;
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashSet};
 
 use hc_vt::{KittyImage, KittyImageInfo, KittyPlacement};
 use ratatui::layout::Rect;
@@ -79,8 +79,9 @@ pub(crate) fn collect(out: &mut Vec<Wanted>, pane: &str, area: Rect, vt: &hc_vt:
 /// line with a frame.
 #[derive(Debug, Default)]
 pub(crate) struct HostGraphics {
-    images: HashMap<ImageKey, HostImage>,
-    placements: HashMap<PlacementKey, HostPlacement>,
+    // Ordered maps keep the delete commands in a fixed order.
+    images: BTreeMap<ImageKey, HostImage>,
+    placements: BTreeMap<PlacementKey, HostPlacement>,
     next_image: u32,
 }
 
@@ -118,33 +119,21 @@ impl HostGraphics {
             visible.iter().map(|(w, _)| placement_key(w)).collect();
         let keep_images: HashSet<ImageKey> = visible.iter().map(|(w, _)| image_key(w)).collect();
 
-        let mut gone: Vec<PlacementKey> = self
-            .placements
-            .keys()
-            .filter(|key| !keep_placements.contains(*key))
-            .cloned()
-            .collect();
-        gone.sort_unstable();
-        for key in gone {
-            let Some(placement) = self.placements.remove(&key) else {
-                continue;
-            };
-            if let Some(image) = self.images.get(&(key.0.clone(), key.1)) {
+        let images = &self.images;
+        self.placements.retain(|key, placement| {
+            let keep = keep_placements.contains(key);
+            if !keep && let Some(image) = images.get(&(key.0.clone(), key.1)) {
                 encode::delete_placement(out, image.host_id, placement.host_placement_id);
             }
-        }
-        let mut unused: Vec<ImageKey> = self
-            .images
-            .keys()
-            .filter(|key| !keep_images.contains(*key))
-            .cloned()
-            .collect();
-        unused.sort_unstable();
-        for key in unused {
-            if let Some(image) = self.images.remove(&key) {
+            keep
+        });
+        self.images.retain(|key, image| {
+            let keep = keep_images.contains(key);
+            if !keep {
                 encode::delete_image(out, image.host_id);
             }
-        }
+            keep
+        });
     }
 
     fn show(
@@ -157,17 +146,14 @@ impl HostGraphics {
         let host_id = self.ensure_image(wanted, load, out)?;
         let z = wanted.placement.z;
         let key = placement_key(wanted);
-        if self
-            .placements
-            .get(&key)
-            .is_some_and(|shown| shown.shown == (clipped, z))
-        {
+        let held = self.placements.get(&key);
+        if held.is_some_and(|shown| shown.shown == (clipped, z)) {
             return Some(());
         }
-        let host_placement_id = match self.placements.get(&key) {
+        let host_placement_id = match held {
             Some(shown) => shown.host_placement_id,
             None => {
-                let image = self.images.get_mut(&image_key(wanted))?;
+                let image = self.images.get_mut(&(key.0.clone(), key.1))?;
                 image.placements_made += 1;
                 image.placements_made
             }

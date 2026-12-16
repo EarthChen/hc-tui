@@ -17,14 +17,14 @@ const STORAGE_LIMIT_BYTES: u64 = 64 * 1024 * 1024;
 const APC_MAX_BYTES: usize = 16 * 1024 * 1024;
 
 /// Pixel layout of [`KittyImage::data`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum KittyFormat {
     Rgb,
     Rgba,
 }
 
 /// What identifies a stored image's pixels, without the pixels.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct KittyImageInfo {
     pub id: u32,
     pub width: u32,
@@ -96,6 +96,7 @@ impl Vt {
         }
         // Placement sizes need the terminal's pixel geometry, which a new
         // terminal only learns from a resize with a cell size.
+        self.kitty_graphics = true;
         self.apply_cell_px();
         Ok(())
     }
@@ -111,22 +112,6 @@ impl Vt {
         };
         check(rc)?;
         Ok(graphics)
-    }
-
-    /// Stamp of the last change to the stored images and placements,
-    /// including changing the storage limit. Scrolling and resizing do not
-    /// change it, so a cache keyed on it must still recompute geometry.
-    pub fn kitty_graphics_generation(&self) -> Result<u64, Error> {
-        let graphics = self.kitty_graphics_handle()?;
-        let mut generation = 0u64;
-        check(unsafe {
-            ffi::ghostty_kitty_graphics_get(
-                graphics,
-                ffi::KG_GENERATION,
-                (&raw mut generation).cast(),
-            )
-        })?;
-        Ok(generation)
     }
 
     /// Visible placements, back to front by iteration order.

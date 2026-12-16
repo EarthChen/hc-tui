@@ -5,7 +5,7 @@ use super::Wanted;
 
 /// The part of a placement that shows inside its pane, in screen cells
 /// and source pixels.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct Clipped {
     pub x: u16,
     pub y: u16,
