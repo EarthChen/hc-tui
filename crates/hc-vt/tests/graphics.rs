@@ -32,8 +32,8 @@ fn displayed_rgba_image_becomes_a_placement_with_its_pixels() {
     assert_eq!((p.cols, p.rows), (4, 2));
 
     let image = vt.kitty_image(7).unwrap();
-    assert_eq!((image.width, image.height), (2, 2));
-    assert_eq!(image.format, KittyFormat::Rgba);
+    assert_eq!((image.info.width, image.info.height), (2, 2));
+    assert_eq!(image.info.format, KittyFormat::Rgba);
     assert_eq!(image.data, RGBA_2X2);
 }
 
@@ -46,8 +46,8 @@ fn png_upload_is_decoded_to_the_same_rgba_pixels() {
     vt.feed(&apc("a=T,f=100,i=8,q=2", png));
 
     let image = vt.kitty_image(8).expect("png image is stored");
-    assert_eq!((image.width, image.height), (2, 2));
-    assert_eq!(image.format, KittyFormat::Rgba);
+    assert_eq!((image.info.width, image.info.height), (2, 2));
+    assert_eq!(image.info.format, KittyFormat::Rgba);
     assert_eq!(image.data, RGBA_2X2);
 }
 
@@ -119,7 +119,7 @@ fn rgb_upload_keeps_its_three_byte_pixels() {
     // One red and one green pixel; base64 computed outside the code.
     vt.feed(&apc("a=T,f=24,s=2,v=1,i=9,q=2", "/wAAAP8A"));
     let image = vt.kitty_image(9).unwrap();
-    assert_eq!(image.format, KittyFormat::Rgb);
+    assert_eq!(image.info.format, KittyFormat::Rgb);
     assert_eq!(image.data, [255, 0, 0, 0, 255, 0]);
 }
 
@@ -152,4 +152,24 @@ fn placement_size_follows_the_host_cell_size() {
     vt.set_cell_px(1, 1);
     let p = &vt.kitty_placements().unwrap()[0];
     assert_eq!((p.cols, p.rows), (2, 2));
+}
+
+#[test]
+fn image_info_reports_size_and_generation_without_copying_pixels() {
+    let mut vt = graphics_vt();
+    draw_at_top(&mut vt);
+    let info = vt.kitty_image_info(7).expect("stored image");
+    assert_eq!((info.width, info.height), (2, 2));
+    assert_eq!(info.format, KittyFormat::Rgba);
+    assert_eq!(info, vt.kitty_image(7).unwrap().info);
+
+    // Replacing the pixels under the same id changes the generation, so a
+    // cache keyed on it uploads the new picture.
+    let before = info.generation;
+    vt.feed(&apc(
+        "a=T,f=32,s=2,v=2,i=7,c=4,r=2,q=2",
+        "AAAAAAAAAAAAAAAAAAAAAA==",
+    ));
+    assert_ne!(vt.kitty_image_info(7).unwrap().generation, before);
+    assert!(vt.kitty_image_info(99).is_none());
 }

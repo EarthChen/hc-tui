@@ -17,22 +17,28 @@ const STORAGE_LIMIT_BYTES: u64 = 64 * 1024 * 1024;
 const APC_MAX_BYTES: usize = 16 * 1024 * 1024;
 
 /// Pixel layout of [`KittyImage::data`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum KittyFormat {
     Rgb,
     Rgba,
 }
 
-/// One stored image, pixels copied out of the VT.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct KittyImage {
+/// What identifies a stored image's pixels, without the pixels.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct KittyImageInfo {
     pub id: u32,
     pub width: u32,
     pub height: u32,
     pub format: KittyFormat,
-    pub data: Vec<u8>,
     /// Changes whenever the pixels change.
     pub generation: u64,
+}
+
+/// One stored image, pixels copied out of the VT.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KittyImage {
+    pub info: KittyImageInfo,
+    pub data: Vec<u8>,
 }
 
 /// A visible, non-virtual placement. Geometry is relative to the
@@ -196,27 +202,18 @@ impl Vt {
         }))
     }
 
+    /// Size, format and generation of the stored image with this id.
+    pub fn kitty_image_info(&self, id: u32) -> Option<KittyImageInfo> {
+        let image = self.kitty_image_handle(id)?;
+        read_info(image, id)
+    }
+
     /// The stored image with this id, if it is resident with pixels.
     pub fn kitty_image(&self, id: u32) -> Option<KittyImage> {
-        let graphics = self.kitty_graphics_handle().ok()?;
-        let image = unsafe { ffi::ghostty_kitty_graphics_image(graphics, id) };
-        if image.is_null() {
-            return None;
-        }
-        fn get<T: Default>(image: ffi::KittyImage, key: i32) -> Option<T> {
-            let mut value = T::default();
-            let rc = unsafe {
-                ffi::ghostty_kitty_graphics_image_get(image, key, (&raw mut value).cast())
-            };
-            (rc == ffi::SUCCESS).then_some(value)
-        }
-        let format = match get::<i32>(image, ffi::IMG_FORMAT)? {
-            ffi::FORMAT_RGB => KittyFormat::Rgb,
-            ffi::FORMAT_RGBA => KittyFormat::Rgba,
-            _ => return None,
-        };
+        let image = self.kitty_image_handle(id)?;
+        let info = read_info(image, id)?;
         let mut ptr: *const u8 = ptr::null();
-        let len: usize = get(image, ffi::IMG_DATA_LEN)?;
+        let len: usize = image_get(image, ffi::IMG_DATA_LEN)?;
         let rc = unsafe {
             ffi::ghostty_kitty_graphics_image_get(image, ffi::IMG_DATA_PTR, (&raw mut ptr).cast())
         };
@@ -226,13 +223,33 @@ impl Vt {
         // SAFETY: the library guarantees `len` readable bytes until the
         // next mutating terminal call; the copy ends before that.
         let data = unsafe { std::slice::from_raw_parts(ptr, len) }.to_vec();
-        Some(KittyImage {
-            id,
-            width: get(image, ffi::IMG_WIDTH)?,
-            height: get(image, ffi::IMG_HEIGHT)?,
-            format,
-            data,
-            generation: get(image, ffi::IMG_GENERATION)?,
-        })
+        Some(KittyImage { info, data })
     }
+
+    fn kitty_image_handle(&self, id: u32) -> Option<ffi::KittyImage> {
+        let graphics = self.kitty_graphics_handle().ok()?;
+        let image = unsafe { ffi::ghostty_kitty_graphics_image(graphics, id) };
+        (!image.is_null()).then_some(image)
+    }
+}
+
+fn image_get<T: Default>(image: ffi::KittyImage, key: i32) -> Option<T> {
+    let mut value = T::default();
+    let rc = unsafe { ffi::ghostty_kitty_graphics_image_get(image, key, (&raw mut value).cast()) };
+    (rc == ffi::SUCCESS).then_some(value)
+}
+
+fn read_info(image: ffi::KittyImage, id: u32) -> Option<KittyImageInfo> {
+    let format = match image_get::<i32>(image, ffi::IMG_FORMAT)? {
+        ffi::FORMAT_RGB => KittyFormat::Rgb,
+        ffi::FORMAT_RGBA => KittyFormat::Rgba,
+        _ => return None,
+    };
+    Some(KittyImageInfo {
+        id,
+        width: image_get(image, ffi::IMG_WIDTH)?,
+        height: image_get(image, ffi::IMG_HEIGHT)?,
+        format,
+        generation: image_get(image, ffi::IMG_GENERATION)?,
+    })
 }
