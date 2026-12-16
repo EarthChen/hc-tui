@@ -6,10 +6,11 @@ description: "hc-tui (terminal UI for hc): use when the user wants agents or wor
 # hc-tui: how the person sees your terminals
 
 hc-tui is a terminal client for `hc`. It draws what `hc` runs and has no
-command for agents. `hc` starts, reads and steers terminals (`hc --skill`).
-The herdr-app window has its own manual (`herdr-app --skill`). Your address is
-`$HC_TERMINAL_ID`. `hc-tui --skill` prints the copy that matches the installed
-binary.
+command for agents. Read `hc --skill` before any `hc` command: the installed
+`hc` is the authority for its commands and flags, and this manual adds only what
+hc-tui shows. The herdr-app window has its own manual (`herdr-app --skill`).
+Your address is `$HC_TERMINAL_ID`. `hc-tui --skill` prints the copy that matches
+the installed binary.
 
 A *space* is the terminals that share one `herdr.space` label. A *tab* is one
 `herdr.tab` value inside it. Terminals in the same tab are *panes*, side by side.
@@ -61,8 +62,8 @@ hc run --bg --name a2 --label herdr.space=team --label herdr.tab=main <agent> "<
 hc run --bg --name r1 --label herdr.space=team --label herdr.tab=review <agent> "<task>" # own tab
 ```
 
-`<agent>` is an interactive agent. Task wording, reports and waiting follow
-`hc --skill`. Each agent row shows the status the agent reports (OSC 7501);
+`<agent>` is an interactive agent; delegate, wait and collect reports as
+`hc --skill` describes. Each agent row shows the status the agent reports (OSC 7501);
 `blocked` is visible to the person, so you need not relay it. Done when
 `hc ls` lists every agent with a status. A missing status means the agent does
 not report one.
@@ -95,9 +96,9 @@ creates a folder named `~`. Keep the checkout outside the repository.
 Done when `git worktree list` shows the path and `hc get task-a` shows the
 same `cwd`.
 
-After the person accepts the work, remove what you made, in this order:
-`hc kill <t>`, `hc rm <t>`, `git worktree remove <path>`, `git branch -d
-<branch>`. Git refuses a dirty checkout and an unmerged branch; ask the person
+After the person accepts the work, stop and remove the agents' terminals as
+`hc --skill` describes. Then run `git worktree remove <path>` and
+`git branch -d <branch>`. Git refuses a dirty checkout and an unmerged branch; ask the person
 before you force either. A done agent stays in the sidebar until you kill and
 remove it. Done when `hc ls` and `git worktree list` no longer show them.
 
