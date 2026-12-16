@@ -85,6 +85,12 @@ mod worker_popup_nav;
 mod worker_popup_open;
 mod worker_status;
 mod workspace_rename_dialog;
+mod worktree;
+mod worktree_modal;
+mod worktree_remove;
+mod worktree_remove_fixture;
+mod worktree_remove_guard;
+mod worktree_remove_round3;
 
 use super::*;
 use ratatui::backend::TestBackend;
