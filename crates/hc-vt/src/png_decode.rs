@@ -15,7 +15,9 @@ const MAX_RGBA_BYTES: u64 = 64 * 1024 * 1024;
 
 static INSTALL: Once = Once::new();
 
-/// Installs the decoder process-wide; later calls do nothing.
+/// Installs the decoder process-wide; later calls do nothing. It runs
+/// before the first graphics-enabled terminal exists, so no terminal
+/// parses an upload while the library setting changes.
 pub(crate) fn install_once() {
     INSTALL.call_once(|| unsafe {
         let rc = ffi::ghostty_sys_set(
@@ -41,6 +43,9 @@ extern "C" fn decode_trampoline(
 ) -> bool {
     // No panic may cross the FFI boundary.
     catch_unwind(|| {
+        if data.is_null() || out.is_null() {
+            return None;
+        }
         // SAFETY: the library passes `data_len` readable bytes.
         let bytes = unsafe { std::slice::from_raw_parts(data, data_len) };
         let image = decode_rgba(bytes)?;

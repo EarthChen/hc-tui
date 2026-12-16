@@ -2,6 +2,10 @@
 //! protocol and keeps images and placements; this module copies them out
 //! as owned values so the client can re-emit them to the host terminal.
 //! Virtual (Unicode placeholder) placements are not reported yet.
+//!
+//! Safety of the calls below: every handle comes from this `Vt`'s own
+//! terminal, out-pointers point at locals, and borrowed C memory (image
+//! pixels) is copied before any call that could mutate the terminal.
 
 use std::ffi::c_void;
 use std::ptr;
@@ -97,8 +101,15 @@ impl Vt {
         // Placement sizes need the terminal's pixel geometry, which a new
         // terminal only learns from a resize with a cell size.
         self.kitty_graphics = true;
-        self.apply_cell_px();
-        Ok(())
+        self.apply_cell_px()
+    }
+
+    /// Pushes the cell pitch into the terminal's pixel geometry. A new
+    /// terminal only learns it from a resize; the grid stays as it is.
+    pub(crate) fn apply_cell_px(&mut self) -> Result<(), Error> {
+        let (cols, rows) = self.size()?;
+        let (width, height) = self.cell_px();
+        check(unsafe { ffi::ghostty_terminal_resize(self.raw, cols, rows, width, height) })
     }
 
     fn kitty_graphics_handle(&self) -> Result<ffi::KittyGraphics, Error> {
@@ -197,17 +208,21 @@ impl Vt {
     pub fn kitty_image(&self, id: u32) -> Option<KittyImage> {
         let image = self.kitty_image_handle(id)?;
         let info = read_info(image, id)?;
-        let mut ptr: *const u8 = ptr::null();
+        let mut pixels: *const u8 = ptr::null();
         let len: usize = image_get(image, ffi::IMG_DATA_LEN)?;
         let rc = unsafe {
-            ffi::ghostty_kitty_graphics_image_get(image, ffi::IMG_DATA_PTR, (&raw mut ptr).cast())
+            ffi::ghostty_kitty_graphics_image_get(
+                image,
+                ffi::IMG_DATA_PTR,
+                (&raw mut pixels).cast(),
+            )
         };
-        if rc != ffi::SUCCESS || ptr.is_null() {
+        if rc != ffi::SUCCESS || pixels.is_null() {
             return None;
         }
         // SAFETY: the library guarantees `len` readable bytes until the
         // next mutating terminal call; the copy ends before that.
-        let data = unsafe { std::slice::from_raw_parts(ptr, len) }.to_vec();
+        let data = unsafe { std::slice::from_raw_parts(pixels, len) }.to_vec();
         Some(KittyImage { info, data })
     }
 
@@ -228,6 +243,8 @@ fn read_info(image: ffi::KittyImage, id: u32) -> Option<KittyImageInfo> {
     let format = match image_get::<i32>(image, ffi::IMG_FORMAT)? {
         ffi::FORMAT_RGB => KittyFormat::Rgb,
         ffi::FORMAT_RGBA => KittyFormat::Rgba,
+        // libghostty also holds gray formats; none arrives today, because
+        // PNGs decode to RGBA and kitty's raw formats are RGB and RGBA.
         _ => return None,
     };
     Some(KittyImageInfo {

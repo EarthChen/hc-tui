@@ -396,23 +396,9 @@ impl Vt {
     pub fn set_cell_px(&mut self, width: u32, height: u32) {
         self.hooks.cell = (width.max(1), height.max(1));
         if self.kitty_graphics {
-            self.apply_cell_px();
-        }
-    }
-
-    /// Pushes the cell pitch into the terminal's pixel geometry. A new
-    /// terminal only learns it from a resize; the grid stays as it is.
-    pub(crate) fn apply_cell_px(&mut self) {
-        if let Ok((cols, rows)) = self.size() {
-            unsafe {
-                ffi::ghostty_terminal_resize(
-                    self.raw,
-                    cols,
-                    rows,
-                    self.hooks.cell.0,
-                    self.hooks.cell.1,
-                );
-            }
+            // A failed resize keeps the old pixel geometry; placements then
+            // scale by the old pitch until the next successful call.
+            let _ = self.apply_cell_px();
         }
     }
 
