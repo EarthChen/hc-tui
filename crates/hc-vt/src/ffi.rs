@@ -28,6 +28,7 @@ pub const OPT_USERDATA: i32 = 0;
 pub const OPT_WRITE_PTY: i32 = 1;
 pub const OPT_BELL: i32 = 2;
 pub const OPT_SIZE: i32 = 6;
+pub const OPT_KITTY_IMAGE_STORAGE_LIMIT: i32 = 15;
 pub const OPT_CLIPBOARD_WRITE: i32 = 26;
 // GHOSTTY_TERMINAL_OPT_COLOR_* — vendor/ghostty/include/ghostty/vt/terminal.h.
 pub const OPT_COLOR_FOREGROUND: i32 = 11;
