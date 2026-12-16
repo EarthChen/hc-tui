@@ -146,8 +146,9 @@ impl Vt {
             };
             set(ffi::OPT_MODE_DEFAULT, (&raw const cluster).cast());
             // libghostty stores images by default and answers `OK` to an
-            // image query. hc-tui draws none, so a program must see a
-            // terminal without image support and fall back to text.
+            // image query. A pane shows none until `enable_kitty_graphics`,
+            // so a program must see a terminal without image support and
+            // fall back to text.
             let no_images: u64 = 0;
             set(
                 ffi::OPT_KITTY_IMAGE_STORAGE_LIMIT,
@@ -385,8 +386,28 @@ impl Vt {
 
     /// The pixel cell pitch reported for XTWINOPS cell-size queries —
     /// the host's truthful pitch, or the fallback when unknown.
+    ///
+    /// The terminal's pixel geometry follows, so kitty image placements
+    /// scale by the same cell size.
     pub fn set_cell_px(&mut self, width: u32, height: u32) {
         self.hooks.cell = (width.max(1), height.max(1));
+        self.apply_cell_px();
+    }
+
+    /// Pushes the cell pitch into the terminal's pixel geometry. A new
+    /// terminal only learns it from a resize; the grid stays as it is.
+    pub(crate) fn apply_cell_px(&mut self) {
+        if let Ok((cols, rows)) = self.size() {
+            unsafe {
+                ffi::ghostty_terminal_resize(
+                    self.raw,
+                    cols,
+                    rows,
+                    self.hooks.cell.0,
+                    self.hooks.cell.1,
+                );
+            }
+        }
     }
 
     /// Current pixel pitch, measured by the host or the VT fallback.

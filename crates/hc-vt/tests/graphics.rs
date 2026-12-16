@@ -99,7 +99,6 @@ fn generation_changes_only_when_stored_graphics_change() {
     let mut vt = Vt::new(80, 24, 1 << 20);
     vt.enable_kitty_graphics().unwrap();
     let empty = vt.kitty_graphics_generation().unwrap();
-    assert_eq!(empty, 0, "nothing was ever stored");
 
     draw_at_top(&mut vt);
     let drawn = vt.kitty_graphics_generation().unwrap();
@@ -122,4 +121,35 @@ fn rgb_upload_keeps_its_three_byte_pixels() {
     let image = vt.kitty_image(9).unwrap();
     assert_eq!(image.format, KittyFormat::Rgb);
     assert_eq!(image.data, [255, 0, 0, 0, 255, 0]);
+}
+
+#[test]
+fn graphics_stay_off_until_enabled_so_programs_fall_back_to_text() {
+    let mut vt = Vt::new(80, 24, 0);
+    // The query a program sends to learn whether images work.
+    vt.feed(&apc("a=q,i=31,s=1,v=1,t=d,f=24", "AAAA"));
+    let reply = String::from_utf8(vt.take_replies().unwrap()).unwrap();
+    assert!(
+        !reply.contains("OK"),
+        "a disabled VT must not claim support: {reply:?}"
+    );
+
+    vt.feed(&apc("a=T,f=32,s=2,v=2,i=7,c=4,r=2,q=2", RGBA_2X2_B64));
+    assert!(vt.kitty_placements().unwrap().is_empty());
+    assert!(vt.kitty_image(7).is_none());
+}
+
+#[test]
+fn placement_size_follows_the_host_cell_size() {
+    let mut vt = graphics_vt();
+    // No `c`/`r`: the image spans as many cells as its pixels need. The
+    // default 10x20 cell holds all of the 2x2 image in one cell.
+    vt.feed(&apc("a=T,f=32,s=2,v=2,i=7,q=2", RGBA_2X2_B64));
+    let p = &vt.kitty_placements().unwrap()[0];
+    assert_eq!((p.cols, p.rows), (1, 1));
+
+    // A host with 1x1 pixel cells needs two rows and two columns.
+    vt.set_cell_px(1, 1);
+    let p = &vt.kitty_placements().unwrap()[0];
+    assert_eq!((p.cols, p.rows), (2, 2));
 }

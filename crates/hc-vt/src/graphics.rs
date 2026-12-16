@@ -88,6 +88,9 @@ impl Vt {
                 check(ffi::ghostty_terminal_set(self.raw, opt, value))?;
             }
         }
+        // Placement sizes need the terminal's pixel geometry, which a new
+        // terminal only learns from a resize with a cell size.
+        self.apply_cell_px();
         Ok(())
     }
 
@@ -104,8 +107,8 @@ impl Vt {
         Ok(graphics)
     }
 
-    /// Stamp of the last change to the stored images and placements;
-    /// zero while nothing was ever stored. Scrolling and resizing do not
+    /// Stamp of the last change to the stored images and placements,
+    /// including changing the storage limit. Scrolling and resizing do not
     /// change it, so a cache keyed on it must still recompute geometry.
     pub fn kitty_graphics_generation(&self) -> Result<u64, Error> {
         let graphics = self.kitty_graphics_handle()?;
