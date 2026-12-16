@@ -1,0 +1,235 @@
+//! Kitty graphics as the VT stores them. libghostty-vt parses the
+//! protocol and keeps images and placements; this module copies them out
+//! as owned values so the client can re-emit them to the host terminal.
+//! Virtual (Unicode placeholder) placements are not reported yet.
+
+use std::ffi::c_void;
+use std::ptr;
+
+use crate::Error;
+use crate::ffi;
+use crate::vt::Vt;
+
+/// Bytes of image data one pane keeps (all images of one screen).
+const STORAGE_LIMIT_BYTES: u64 = 64 * 1024 * 1024;
+/// Largest APC sequence the parser accepts: a direct upload of a big
+/// image arrives as one logical command.
+const APC_MAX_BYTES: usize = 16 * 1024 * 1024;
+
+/// Pixel layout of [`KittyImage::data`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KittyFormat {
+    Rgb,
+    Rgba,
+}
+
+/// One stored image, pixels copied out of the VT.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KittyImage {
+    pub id: u32,
+    pub width: u32,
+    pub height: u32,
+    pub format: KittyFormat,
+    pub data: Vec<u8>,
+    /// Changes whenever the pixels change.
+    pub generation: u64,
+}
+
+/// A visible, non-virtual placement. Geometry is relative to the
+/// viewport; `col`/`row` are negative when the placement starts above or
+/// left of it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KittyPlacement {
+    pub image_id: u32,
+    pub placement_id: u32,
+    pub z: i32,
+    pub col: i32,
+    pub row: i32,
+    pub cols: u32,
+    pub rows: u32,
+    pub pixel_width: u32,
+    pub pixel_height: u32,
+    pub source_x: u32,
+    pub source_y: u32,
+    pub source_width: u32,
+    pub source_height: u32,
+    pub x_offset: u32,
+    pub y_offset: u32,
+}
+
+fn check(rc: i32) -> Result<(), Error> {
+    (rc == ffi::SUCCESS).then_some(()).ok_or(Error::Ghostty(rc))
+}
+
+/// Frees the placement iterator on every exit path.
+struct PlacementGuard(ffi::PlacementIterator);
+
+impl Drop for PlacementGuard {
+    fn drop(&mut self) {
+        unsafe { ffi::ghostty_kitty_graphics_placement_iterator_free(self.0) };
+    }
+}
+
+impl Vt {
+    /// Accept kitty graphics commands from the program.
+    pub fn enable_kitty_graphics(&mut self) -> Result<(), Error> {
+        crate::png_decode::install_once();
+        let limit = STORAGE_LIMIT_BYTES;
+        let apc = APC_MAX_BYTES;
+        unsafe {
+            for (opt, value) in [
+                (
+                    ffi::OPT_KITTY_IMAGE_STORAGE_LIMIT,
+                    (&raw const limit).cast::<c_void>(),
+                ),
+                (ffi::OPT_APC_MAX_BYTES, (&raw const apc).cast()),
+                (ffi::OPT_APC_MAX_BYTES_KITTY, (&raw const apc).cast()),
+            ] {
+                check(ffi::ghostty_terminal_set(self.raw, opt, value))?;
+            }
+        }
+        Ok(())
+    }
+
+    fn kitty_graphics_handle(&self) -> Result<ffi::KittyGraphics, Error> {
+        let mut graphics: ffi::KittyGraphics = ptr::null_mut();
+        let rc = unsafe {
+            ffi::ghostty_terminal_get(
+                self.raw,
+                ffi::DATA_KITTY_GRAPHICS,
+                (&raw mut graphics).cast(),
+            )
+        };
+        check(rc)?;
+        Ok(graphics)
+    }
+
+    /// Stamp of the last change to the stored images and placements;
+    /// zero while nothing was ever stored. Scrolling and resizing do not
+    /// change it, so a cache keyed on it must still recompute geometry.
+    pub fn kitty_graphics_generation(&self) -> Result<u64, Error> {
+        let graphics = self.kitty_graphics_handle()?;
+        let mut generation = 0u64;
+        check(unsafe {
+            ffi::ghostty_kitty_graphics_get(
+                graphics,
+                ffi::KG_GENERATION,
+                (&raw mut generation).cast(),
+            )
+        })?;
+        Ok(generation)
+    }
+
+    /// Visible placements, back to front by iteration order.
+    pub fn kitty_placements(&self) -> Result<Vec<KittyPlacement>, Error> {
+        let graphics = self.kitty_graphics_handle()?;
+        let mut raw = ptr::null_mut();
+        check(unsafe {
+            ffi::ghostty_kitty_graphics_placement_iterator_new(ptr::null(), &mut raw)
+        })?;
+        let iter = PlacementGuard(raw);
+        check(unsafe {
+            ffi::ghostty_kitty_graphics_get(
+                graphics,
+                ffi::KG_PLACEMENT_ITERATOR,
+                (&raw mut raw).cast(),
+            )
+        })?;
+        let mut out = Vec::new();
+        while unsafe { ffi::ghostty_kitty_graphics_placement_next(iter.0) } {
+            if let Some(placement) = self.read_placement(graphics, iter.0)? {
+                out.push(placement);
+            }
+        }
+        Ok(out)
+    }
+
+    fn read_placement(
+        &self,
+        graphics: ffi::KittyGraphics,
+        iter: ffi::PlacementIterator,
+    ) -> Result<Option<KittyPlacement>, Error> {
+        fn get<T: Default>(iter: ffi::PlacementIterator, key: i32) -> Result<T, Error> {
+            let mut value = T::default();
+            check(unsafe {
+                ffi::ghostty_kitty_graphics_placement_get(iter, key, (&raw mut value).cast())
+            })?;
+            Ok(value)
+        }
+        if get::<bool>(iter, ffi::PL_IS_VIRTUAL)? {
+            return Ok(None);
+        }
+        let image_id: u32 = get(iter, ffi::PL_IMAGE_ID)?;
+        let image = unsafe { ffi::ghostty_kitty_graphics_image(graphics, image_id) };
+        if image.is_null() {
+            return Ok(None);
+        }
+        let mut info = ffi::PlacementRenderInfo {
+            size: size_of::<ffi::PlacementRenderInfo>(),
+            ..Default::default()
+        };
+        check(unsafe {
+            ffi::ghostty_kitty_graphics_placement_render_info(iter, image, self.raw, &mut info)
+        })?;
+        if !info.viewport_visible {
+            return Ok(None);
+        }
+        Ok(Some(KittyPlacement {
+            image_id,
+            placement_id: get(iter, ffi::PL_PLACEMENT_ID)?,
+            z: get(iter, ffi::PL_Z)?,
+            col: info.viewport_col,
+            row: info.viewport_row,
+            cols: info.grid_cols,
+            rows: info.grid_rows,
+            pixel_width: info.pixel_width,
+            pixel_height: info.pixel_height,
+            source_x: info.source_x,
+            source_y: info.source_y,
+            source_width: info.source_width,
+            source_height: info.source_height,
+            x_offset: get(iter, ffi::PL_X_OFFSET)?,
+            y_offset: get(iter, ffi::PL_Y_OFFSET)?,
+        }))
+    }
+
+    /// The stored image with this id, if it is resident with pixels.
+    pub fn kitty_image(&self, id: u32) -> Option<KittyImage> {
+        let graphics = self.kitty_graphics_handle().ok()?;
+        let image = unsafe { ffi::ghostty_kitty_graphics_image(graphics, id) };
+        if image.is_null() {
+            return None;
+        }
+        fn get<T: Default>(image: ffi::KittyImage, key: i32) -> Option<T> {
+            let mut value = T::default();
+            let rc = unsafe {
+                ffi::ghostty_kitty_graphics_image_get(image, key, (&raw mut value).cast())
+            };
+            (rc == ffi::SUCCESS).then_some(value)
+        }
+        let format = match get::<i32>(image, ffi::IMG_FORMAT)? {
+            ffi::FORMAT_RGB => KittyFormat::Rgb,
+            ffi::FORMAT_RGBA => KittyFormat::Rgba,
+            _ => return None,
+        };
+        let mut ptr: *const u8 = ptr::null();
+        let len: usize = get(image, ffi::IMG_DATA_LEN)?;
+        let rc = unsafe {
+            ffi::ghostty_kitty_graphics_image_get(image, ffi::IMG_DATA_PTR, (&raw mut ptr).cast())
+        };
+        if rc != ffi::SUCCESS || ptr.is_null() {
+            return None;
+        }
+        // SAFETY: the library guarantees `len` readable bytes until the
+        // next mutating terminal call; the copy ends before that.
+        let data = unsafe { std::slice::from_raw_parts(ptr, len) }.to_vec();
+        Some(KittyImage {
+            id,
+            width: get(image, ffi::IMG_WIDTH)?,
+            height: get(image, ffi::IMG_HEIGHT)?,
+            format,
+            data,
+            generation: get(image, ffi::IMG_GENERATION)?,
+        })
+    }
+}

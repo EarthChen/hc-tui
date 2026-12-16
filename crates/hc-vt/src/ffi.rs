@@ -5,7 +5,9 @@
 //! `vendor/ghostty/include/ghostty/vt/*.h`. Safe ownership wrappers in
 //! the other modules are responsible for valid handles and buffers.
 
+mod kitty;
 mod mouse;
+pub use kitty::*;
 pub use mouse::*;
 
 use std::ffi::c_void;

@@ -1,0 +1,125 @@
+//! Kitty graphics as the pane's VT stores them: what a program draws
+//! becomes placements and pixels the client can re-emit to the host.
+
+use hc_vt::{KittyFormat, Vt};
+
+/// 2x2 RGBA pixels: red, green, blue, white (opaque). Base64 computed
+/// outside the code under test.
+const RGBA_2X2: [u8; 16] = [
+    255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 255, 255,
+];
+const RGBA_2X2_B64: &str = "/wAA/wD/AP8AAP///////w==";
+
+fn graphics_vt() -> Vt {
+    let mut vt = Vt::new(80, 24, 0);
+    vt.enable_kitty_graphics().unwrap();
+    vt
+}
+
+fn apc(control: &str, payload: &str) -> Vec<u8> {
+    format!("\x1b_G{control};{payload}\x1b\\").into_bytes()
+}
+
+#[test]
+fn displayed_rgba_image_becomes_a_placement_with_its_pixels() {
+    let mut vt = graphics_vt();
+    vt.feed(&apc("a=T,f=32,s=2,v=2,i=7,c=4,r=2,q=2", RGBA_2X2_B64));
+
+    let placements = vt.kitty_placements().unwrap();
+    assert_eq!(placements.len(), 1);
+    let p = &placements[0];
+    assert_eq!((p.image_id, p.col, p.row), (7, 0, 0));
+    assert_eq!((p.cols, p.rows), (4, 2));
+
+    let image = vt.kitty_image(7).unwrap();
+    assert_eq!((image.width, image.height), (2, 2));
+    assert_eq!(image.format, KittyFormat::Rgba);
+    assert_eq!(image.data, RGBA_2X2);
+}
+
+#[test]
+fn png_upload_is_decoded_to_the_same_rgba_pixels() {
+    // The same 2x2 picture as `RGBA_2X2`, PNG-encoded outside the code
+    // under test.
+    let png = "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAEklEQVR4nGP4z8DwHwyBNBgAAEnICff5q7YNAAAAAElFTkSuQmCC";
+    let mut vt = graphics_vt();
+    vt.feed(&apc("a=T,f=100,i=8,q=2", png));
+
+    let image = vt.kitty_image(8).expect("png image is stored");
+    assert_eq!((image.width, image.height), (2, 2));
+    assert_eq!(image.format, KittyFormat::Rgba);
+    assert_eq!(image.data, RGBA_2X2);
+}
+
+/// Places the 2x2 image over 4x2 cells at the top-left corner.
+fn draw_at_top(vt: &mut Vt) {
+    vt.feed(&apc("a=T,f=32,s=2,v=2,i=7,c=4,r=2,q=2", RGBA_2X2_B64));
+}
+
+#[test]
+fn scrolling_moves_the_placement_up_and_drops_it_once_gone() {
+    // Scrollback keeps the rows the placement is anchored to.
+    let mut vt = Vt::new(80, 24, 1 << 20);
+    vt.enable_kitty_graphics().unwrap();
+    draw_at_top(&mut vt);
+
+    // One line of scroll: the top row is above the viewport, the second
+    // row still shows. The embedder clips the hidden row.
+    vt.feed(b"\x1b[24;1H\n");
+    let placements = vt.kitty_placements().unwrap();
+    assert_eq!(placements.len(), 1);
+    assert_eq!((placements[0].col, placements[0].row), (0, -1));
+    assert_eq!(placements[0].rows, 2);
+
+    // Two more lines and no row is visible.
+    vt.feed(b"\n\n");
+    assert!(vt.kitty_placements().unwrap().is_empty());
+}
+
+#[test]
+fn delete_command_removes_the_placement() {
+    let mut vt = graphics_vt();
+    draw_at_top(&mut vt);
+    vt.feed(&apc("a=d,d=A,q=2", ""));
+    assert!(vt.kitty_placements().unwrap().is_empty());
+}
+
+#[test]
+fn alternate_screen_has_its_own_images() {
+    let mut vt = graphics_vt();
+    draw_at_top(&mut vt);
+    vt.feed(b"\x1b[?1049h");
+    assert!(vt.kitty_placements().unwrap().is_empty());
+    vt.feed(b"\x1b[?1049l");
+    assert_eq!(vt.kitty_placements().unwrap().len(), 1);
+}
+
+#[test]
+fn generation_changes_only_when_stored_graphics_change() {
+    let mut vt = Vt::new(80, 24, 1 << 20);
+    vt.enable_kitty_graphics().unwrap();
+    let empty = vt.kitty_graphics_generation().unwrap();
+    assert_eq!(empty, 0, "nothing was ever stored");
+
+    draw_at_top(&mut vt);
+    let drawn = vt.kitty_graphics_generation().unwrap();
+    assert_ne!(drawn, empty);
+
+    // Scrolling moves the placement but does not touch the storage: a
+    // cache keyed on the generation may skip re-reading the pixels.
+    vt.feed(b"\x1b[24;1H\n");
+    assert_eq!(vt.kitty_graphics_generation().unwrap(), drawn);
+
+    vt.feed(&apc("a=d,d=A,q=2", ""));
+    assert_ne!(vt.kitty_graphics_generation().unwrap(), drawn);
+}
+
+#[test]
+fn rgb_upload_keeps_its_three_byte_pixels() {
+    let mut vt = graphics_vt();
+    // One red and one green pixel; base64 computed outside the code.
+    vt.feed(&apc("a=T,f=24,s=2,v=1,i=9,q=2", "/wAAAP8A"));
+    let image = vt.kitty_image(9).unwrap();
+    assert_eq!(image.format, KittyFormat::Rgb);
+    assert_eq!(image.data, [255, 0, 0, 0, 255, 0]);
+}
