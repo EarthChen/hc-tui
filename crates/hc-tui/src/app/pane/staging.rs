@@ -125,6 +125,11 @@ impl Pane {
             });
         } else {
             let mut vt = Vt::new(live.core_grid.0, live.core_grid.1, self.scrollback_bytes);
+            if self.kitty_graphics
+                && let Err(error) = vt.enable_kitty_graphics()
+            {
+                live.vt_broken = Some(format!("kitty graphics: {error}"));
+            }
             let initial = events::seed_host(&mut vt, &self.host);
             live.staging = Some(Staging::Cold(Box::new(ColdStaging { vt, initial })));
         }

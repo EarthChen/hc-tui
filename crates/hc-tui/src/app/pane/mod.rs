@@ -316,6 +316,9 @@ pub struct Pane {
     /// `[advanced] attach_history_lines` — the scrollback a cold attach
     /// asks the core to replay. A warm attach asks for the screen only.
     attach_history: u64,
+    /// `terminal.kitty_graphics` — whether the VT this pane builds stores
+    /// images. Off, programs see a terminal without image support.
+    kitty_graphics: bool,
     /// Synchronized-output frames: bytes between `2026h` and `2026l` are
     /// held here until the frame closes, so the VT never shows half of
     /// one.
@@ -377,6 +380,7 @@ impl Pane {
             pacing: pacing::Pacing::default(),
             scrollback_bytes: crate::config::DEFAULT_SCROLLBACK_LIMIT_BYTES,
             attach_history: crate::config::DEFAULT_ATTACH_HISTORY_LINES,
+            kitty_graphics: false,
             sync_output: sync_output::SyncOutput::default(),
             attaches: 0,
         }
@@ -387,6 +391,12 @@ impl Pane {
     /// the budget it was created with.
     pub(crate) fn set_scrollback_bytes(&mut self, bytes: usize) {
         self.scrollback_bytes = bytes;
+    }
+
+    /// `terminal.kitty_graphics`: applies to the VT the next first paint
+    /// builds, like the scrollback budget.
+    pub(crate) fn set_kitty_graphics(&mut self, enabled: bool) {
+        self.kitty_graphics = enabled;
     }
 
     /// `[advanced] attach_history_lines`: the scrollback a cold attach

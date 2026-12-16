@@ -1,0 +1,31 @@
+//! Pane programs learn whether images work from the pane's VT: the answer
+//! travels to the core as an automatic reply, never as typed input.
+
+use super::*;
+
+/// What a program sends to ask whether the terminal supports images.
+const QUERY: &[u8] = b"\x1b_Gi=31,s=1,v=1,a=q,t=d,f=24;AAAA\x1b\\";
+
+async fn answer_to(enabled: bool) -> Vec<u8> {
+    let (mut pane, mut rx, mut accept) = rig();
+    pane.set_kitty_graphics(enabled);
+    pane.want(Some(spec(Role::Active)));
+    let mut core = serve(&mut accept, true).await;
+    step(&mut pane, &mut rx).await;
+    paint(&mut pane, &mut rx, &mut core, QUERY).await;
+    // Primary DA ends the answer: replies arrive in query order.
+    paint(&mut pane, &mut rx, &mut core, b"\x1b[c").await;
+    read_kind(&mut core, CH, Kind::AutomaticInput).await.payload
+}
+
+#[tokio::test]
+async fn enabled_pane_tells_programs_images_work() {
+    let answer = answer_to(true).await;
+    assert!(answer.starts_with(b"\x1b_Gi=31;OK\x1b\\"), "{answer:?}");
+}
+
+#[tokio::test]
+async fn pane_without_the_setting_does_not_claim_image_support() {
+    let answer = answer_to(false).await;
+    assert!(!answer.windows(2).any(|w| w == b"OK"), "{answer:?}");
+}
