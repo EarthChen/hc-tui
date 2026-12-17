@@ -9,6 +9,7 @@ All notable changes to hc-tui are documented here. The format follows
 ### Added
 
 - hc-tui only: `n` on a machine row in the machines popup (`prefix+m`) creates a new workspace — a terminal — on that machine, like the machine menu's `New workspace`. It works on Local and online machines; on a machine that is not online, `Enter` (log in) remains the way in. The hint line of the popup names it (`n workspace`) (#146).
+- Show the workspace's ahead/behind counts (`↑N ↓M`) in the spaces sidebar on official `hc`, read through `machine.exec` with `git rev-list --left-right --count HEAD...@{upstream}` next to the branch probe, as the Herdr app does. A detached HEAD, no upstream or a failed command leaves the counts blank and keeps the branch (#141).
 
 ## 0.1.41 — 2026-12-17
 
