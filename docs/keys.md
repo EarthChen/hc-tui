@@ -143,17 +143,24 @@ machines), showing image format, dimensions, and size. When `[terminal] kitty_gr
 images render at full resolution via Kitty graphics centered inside the modal; otherwise they
 render with a 24-bit TrueColor Unicode half-block fallback.
 
+Audio links (`.mp3`, `.wav`, `.ogg`, `.flac`) decode in pure Rust (read locally up to 64 MiB or
+fetched in chunks up to 24 MiB via `machine.exec` on remote machines), displaying format, sample
+rate, channel layout, duration, size, a live waveform, and a clickable progress bar. Playback uses
+the client host's available audio backend (`pw-play`, `paplay`, `ffplay`, `play`, or `aplay` on
+Linux; `afplay` on macOS) and stops immediately when the modal closes.
+
 | Keys | Action |
 |---|---|
-| `j`, `k`, `Up`, `Down`, wheel | Scroll vertically |
-| `PageUp`, `PageDown`, `Ctrl+U`, `Ctrl+D` | Page / half-page scroll |
-| `g`, `Home`, `G`, `End` | Top or bottom of loaded window |
-| `h`, `l`, `Left`, `Right`, `0` | Pan horizontally / reset column |
+| `j`, `k`, `Up`, `Down`, wheel | Scroll vertically (text preview) |
+| `PageUp`, `PageDown`, `Ctrl+U`, `Ctrl+D` | Page / half-page scroll (text preview) |
+| `g`, `Home`, `G`, `End` | Top or bottom of loaded window (text preview) |
+| `h`, `l`, `Left`, `Right`, `0` | Pan horizontally / reset column (text); seek ±5s / replay (audio) |
+| `Space`, `p` | Play / pause audio preview (`Shift+Left`/`Right` or `H`/`L` seeks ±15s, `r` replays) |
 | `/` | Search inside the preview (`Enter` confirms, `n` / `N` repeat, `Esc` clears) |
 | `e` | Open the file at the current/target line in an ephemeral `$EDITOR` popup on that machine |
 | `c` | Copy the resolved path (with `:line` / `:start-end` if present) via OSC 52 |
 | `o` | Run the configured `[ui] file_link_opener` command on the client host |
-| `Esc`, `q`, outside click | Close the preview modal |
+| `Esc`, `q`, outside click | Close the preview modal (stops active audio playback) |
 
 Configure file-link behaviour in `~/.config/herdr/config.toml` (reloaded live with `Ctrl+B Shift+R`):
 

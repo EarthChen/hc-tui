@@ -270,3 +270,19 @@ fn expand_opener_argv_substitutes_all_placeholders() {
     );
     assert!(!opener_supports_remote(&["code".into(), "{path}".into()]));
 }
+
+#[test]
+fn detects_audio_paths_and_bare_filenames() {
+    assert!(is_audio_path("track.mp3"));
+    assert!(is_audio_path("/tmp/voice_note.WAV"));
+    assert!(is_audio_path("assets/theme.ogg"));
+    assert!(is_audio_path("music/mix.flac"));
+    assert!(!is_audio_path(".mp3"));
+    assert!(!is_audio_path("photo.png"));
+    assert!(!is_audio_path("notes.txt"));
+
+    let bare = parse_plain_file_token("alert.wav").expect("bare wav");
+    assert_eq!(bare.path, "alert.wav");
+    let mp3 = parse_plain_file_token("cue.mp3").expect("bare mp3");
+    assert_eq!(mp3.path, "cue.mp3");
+}

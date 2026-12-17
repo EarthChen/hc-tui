@@ -165,6 +165,7 @@ impl App {
             )
             .chain(self.image_read.as_ref().map(|read| read.deadline))
             .chain(self.install_tick_deadline())
+            .chain(self.audio_preview_deadline())
             .min()
     }
 
@@ -347,6 +348,7 @@ impl App {
         // or past it, not only the deadline arm itself.
         if deadline_due {
             dirty |= self.expire_image_read(now);
+            dirty |= self.tick_audio_preview(now);
         }
         if kind.routes() {
             self.reconcile_key_routes();

@@ -1,5 +1,7 @@
 //! Quick Preview modal chrome for clicked file links (hc-tui only).
 
+#[path = "file_preview_audio.rs"]
+mod audio;
 #[path = "file_preview_bars.rs"]
 mod bars;
 #[path = "file_preview_body.rs"]
@@ -58,6 +60,20 @@ pub(crate) struct PreviewImageView<'a> {
     pub use_kitty_graphics: bool,
 }
 
+/// Audio metadata, waveform bins, and live playback state for the renderer.
+pub(crate) struct PreviewAudioView<'a> {
+    pub format_label: &'a str,
+    pub sample_rate: u32,
+    pub channels: u16,
+    pub duration_ms: u64,
+    pub position_ms: u64,
+    pub file_bytes: usize,
+    pub waveform: &'a [u8],
+    pub playing: bool,
+    pub finished: bool,
+    pub playback_error: Option<&'a str>,
+}
+
 pub(crate) enum FilePreviewViewStatus<'a> {
     Loading,
     Error(&'a str),
@@ -68,6 +84,7 @@ pub(crate) enum FilePreviewViewStatus<'a> {
         truncated: bool,
     },
     Image(PreviewImageView<'a>),
+    Audio(PreviewAudioView<'a>),
 }
 
 /// Rendered hit rectangles and scroll metrics returned to `App`.
@@ -77,6 +94,7 @@ pub(crate) struct FilePreviewRender {
     pub body: Rect,
     pub cancel: Rect,
     pub scrollbar: Rect,
+    pub audio_seek_bar: Rect,
     pub metrics: Option<ScrollMetrics>,
     pub max_scroll: usize,
     pub viewport_rows: usize,
@@ -144,6 +162,7 @@ pub(crate) fn render(
         inner.width,
         inner.height.saturating_sub(3),
     );
+    let mut audio_seek_bar = Rect::default();
     let (scrollbar, metrics, max_scroll, viewport_rows) = match view.status {
         FilePreviewViewStatus::Loading => {
             let msg = format!("Loading {}...", view.display_path);
@@ -198,6 +217,15 @@ pub(crate) fn render(
                 usize::from(body_rect.height.max(1)),
             )
         }
+        FilePreviewViewStatus::Audio(ref track) => {
+            audio_seek_bar = audio::render_audio_body(buf, body_rect, track, palette, bg);
+            (
+                Rect::default(),
+                None,
+                0,
+                usize::from(body_rect.height.max(1)),
+            )
+        }
     };
 
     bars::render_footer(buf, inner, view, palette, bg);
@@ -206,6 +234,7 @@ pub(crate) fn render(
         body: body_rect,
         cancel: close,
         scrollbar,
+        audio_seek_bar,
         metrics,
         max_scroll,
         viewport_rows,
@@ -319,6 +348,29 @@ fn render_sub_row(
         let meta = format!(
             "{} \u{00b7} {} \u{00d7} {} \u{00b7} {size}",
             img.format_label, img.orig_width, img.orig_height
+        );
+        put_text(
+            buf,
+            x,
+            y,
+            width,
+            &meta,
+            Style::default().fg(palette.overlay1).bg(bg),
+        );
+        return None;
+    }
+    if let FilePreviewViewStatus::Audio(ref track) = view.status {
+        let rate = crate::app::file_preview_player::format_sample_rate(track.sample_rate);
+        let ch = if track.channels == 1 {
+            "Mono"
+        } else {
+            "Stereo"
+        };
+        let dur = crate::app::file_preview_player::format_audio_time(track.duration_ms);
+        let size = crate::app::file_preview_image::format_byte_size(track.file_bytes);
+        let meta = format!(
+            "{} \u{00b7} {rate} \u{00b7} {ch} \u{00b7} {dur} \u{00b7} {size}",
+            track.format_label
         );
         put_text(
             buf,

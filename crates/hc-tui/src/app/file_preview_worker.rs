@@ -16,9 +16,10 @@ use hc_proto::watch::OpenRpc;
 use serde_json::json;
 use tokio::sync::mpsc;
 
+use super::file_preview_audio::{LoadedAudio, load_audio};
 use super::file_preview_fallback::{build_loaded_preview, read_local_file, try_rpc_machine_exec};
 use super::file_preview_image::{LoadedImage, load_image};
-use crate::file_links::{is_image_path, resolve_path};
+use crate::file_links::{is_audio_path, is_image_path, resolve_path};
 use crate::selection::base64_decode;
 
 /// Maximum number of lines requested per preview window.
@@ -48,6 +49,7 @@ pub(super) enum PreviewContent {
         truncated: bool,
     },
     Image(LoadedImage),
+    Audio(LoadedAudio),
 }
 
 #[derive(Debug, Clone)]
@@ -103,6 +105,7 @@ async fn execute_read(
     req: &ReadRequest,
 ) -> Result<LoadedPreview, ReadError> {
     let image_mode = is_image_path(&req.raw_path);
+    let audio_mode = !image_mode && is_audio_path(&req.raw_path);
     if let Some(opener) = open {
         if client.as_ref().is_none_or(Client::is_closed) {
             homes.clear();
@@ -119,6 +122,9 @@ async fn execute_read(
             let resolved = resolve_path(&req.raw_path, req.cwd.as_deref(), home.as_deref());
             if image_mode {
                 return load_image(Some(conn), req, resolved, home).await;
+            }
+            if audio_mode {
+                return load_audio(Some(conn), req, resolved, home).await;
             }
             match try_rpc_file_read(conn, req, &resolved, &home).await {
                 RpcOutcome::Done(res) => return res,
@@ -149,6 +155,9 @@ async fn execute_read(
     let resolved = resolve_path(&req.raw_path, req.cwd.as_deref(), home.as_deref());
     if image_mode {
         return load_image(None, req, resolved, home).await;
+    }
+    if audio_mode {
+        return load_audio(None, req, resolved, home).await;
     }
     if !req.local_fallback {
         return Err(ReadError {

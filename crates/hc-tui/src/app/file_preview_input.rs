@@ -33,6 +33,53 @@ impl App {
             self.sched.mark_dirty(Instant::now());
             return;
         }
+        if matches!(
+            modal.status,
+            super::file_preview::FilePreviewStatus::Audio(_)
+        ) {
+            let now = Instant::now();
+            match code {
+                KeyCode::Esc => self.file_preview = None,
+                KeyCode::Char('q') if modifiers.is_empty() => self.file_preview = None,
+                KeyCode::Char(' ') | KeyCode::Char('p') if modifiers.is_empty() => {
+                    let spawner = self.audio_player_spawner.clone();
+                    if let Some(modal) = self.file_preview.as_mut()
+                        && let super::file_preview::FilePreviewStatus::Audio(track) =
+                            &mut modal.status
+                    {
+                        track.toggle_play_pause(now, &spawner);
+                    }
+                }
+                KeyCode::Left | KeyCode::Char('h') if modifiers.is_empty() => {
+                    self.seek_audio_preview(-5_000, now);
+                }
+                KeyCode::Right | KeyCode::Char('l') if modifiers.is_empty() => {
+                    self.seek_audio_preview(5_000, now);
+                }
+                KeyCode::Left if modifiers == KeyModifiers::SHIFT => {
+                    self.seek_audio_preview(-15_000, now);
+                }
+                KeyCode::Right if modifiers == KeyModifiers::SHIFT => {
+                    self.seek_audio_preview(15_000, now);
+                }
+                KeyCode::Char('H') => self.seek_audio_preview(-15_000, now),
+                KeyCode::Char('L') => self.seek_audio_preview(15_000, now),
+                KeyCode::Char('0') | KeyCode::Char('r') | KeyCode::Home if modifiers.is_empty() => {
+                    let spawner = self.audio_player_spawner.clone();
+                    if let Some(modal) = self.file_preview.as_mut()
+                        && let super::file_preview::FilePreviewStatus::Audio(track) =
+                            &mut modal.status
+                    {
+                        track.restart(now, &spawner);
+                    }
+                }
+                KeyCode::Char('c') if modifiers.is_empty() => self.copy_preview_path(),
+                KeyCode::Char('o') if modifiers.is_empty() => self.open_preview_external(),
+                _ => {}
+            }
+            self.sched.mark_dirty(now);
+            return;
+        }
         if modal.search_focused {
             if let Some(changed) = modal.query.handle_key(key) {
                 if changed {
@@ -158,7 +205,21 @@ impl App {
                 }
             }
             MouseEventKind::Down(MouseButton::Left) => {
-                if contains(self.file_preview_hits.scrollbar) {
+                if contains(self.file_preview_hits.audio_seek_bar) {
+                    let bar = self.file_preview_hits.audio_seek_bar;
+                    let rel = u64::from(mouse.col.saturating_sub(bar.x));
+                    let span = u64::from(bar.width.saturating_sub(1).max(1));
+                    let now = Instant::now();
+                    let spawner = self.audio_player_spawner.clone();
+                    if let Some(modal) = self.file_preview.as_mut()
+                        && let super::file_preview::FilePreviewStatus::Audio(track) =
+                            &mut modal.status
+                    {
+                        let target_ms = (u128::from(track.loaded.duration_ms) * u128::from(rel)
+                            / u128::from(span)) as u64;
+                        track.seek_to(target_ms, now, &spawner);
+                    }
+                } else if contains(self.file_preview_hits.scrollbar) {
                     if let Some(metrics) = self.file_preview_hits.metrics {
                         self.file_preview_scroll_grab =
                             crate::chrome::scroll::scrollbar_thumb_grab_offset(
@@ -229,5 +290,14 @@ impl App {
         modal.active_match = Some(next);
         let line_idx = modal.matches[next].line_idx;
         modal.center_on_line(line_idx, viewport);
+    }
+
+    fn seek_audio_preview(&mut self, delta_ms: i64, now: Instant) {
+        let spawner = self.audio_player_spawner.clone();
+        if let Some(modal) = self.file_preview.as_mut()
+            && let super::file_preview::FilePreviewStatus::Audio(track) = &mut modal.status
+        {
+            track.seek_by(delta_ms, now, &spawner);
+        }
     }
 }

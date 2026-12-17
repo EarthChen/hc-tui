@@ -20,8 +20,13 @@ pub(super) fn render_footer(
 ) {
     let y = inner.bottom() - 1;
     let is_image = matches!(view.status, FilePreviewViewStatus::Image(_));
+    let is_audio = matches!(view.status, FilePreviewViewStatus::Audio(_));
     let hints = if view.search_focused {
         "enter confirm \u{00b7} \u{2191}\u{2193} scroll \u{00b7} esc clear"
+    } else if is_audio && view.has_external_opener {
+        "space play/pause \u{00b7} \u{2190}/\u{2192} seek \u{00b1}5s \u{00b7} r replay \u{00b7} c copy \u{00b7} o open \u{00b7} esc close"
+    } else if is_audio {
+        "space play/pause \u{00b7} \u{2190}/\u{2192} seek \u{00b1}5s \u{00b7} r replay \u{00b7} c copy \u{00b7} esc close"
     } else if is_image && view.has_external_opener {
         "c copy path \u{00b7} o open \u{00b7} esc close"
     } else if is_image {

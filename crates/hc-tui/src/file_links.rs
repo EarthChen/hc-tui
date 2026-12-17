@@ -7,7 +7,7 @@ mod path_ops;
 
 use path_ops::looks_like_file_path;
 pub(crate) use path_ops::{
-    ExternalOpener, display_path_with_home, expand_opener_argv, is_image_path,
+    ExternalOpener, display_path_with_home, expand_opener_argv, is_audio_path, is_image_path,
     opener_supports_remote, resolve_path, spawn_external_opener,
 };
 

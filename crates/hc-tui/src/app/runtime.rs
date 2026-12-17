@@ -415,6 +415,7 @@ impl App {
                     dirty |= self.pane_retry(now);
                     dirty |= self.expire_image_read(now);
                     dirty |= self.install_tick(now);
+                    dirty |= self.tick_audio_preview(now);
                     kind = WakeKind::Deadline;
                 }
             }
@@ -459,6 +460,8 @@ impl App {
         // The source server drains delivered presses on detach, independently
         // of client leases subsequently consumed by UI bindings.
         self.release_pane_mouse();
+        // Stop any active audio preview and release its temporary PCM buffer.
+        self.file_preview = None;
         // The host keeps uploaded images after this client leaves its
         // alternate screen: free them while the terminal is still ours.
         self.release_host_images();

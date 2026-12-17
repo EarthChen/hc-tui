@@ -8,9 +8,11 @@ use ratatui::layout::Rect;
 
 use super::App;
 use super::file_preview_image::LoadedImage;
+use super::file_preview_player::AudioPreviewState;
 use super::file_preview_worker::{self, PreviewContent, ReadRequest, ReadResponse};
 use crate::chrome::file_preview::{
-    FilePreviewView, FilePreviewViewStatus, PreviewImageView, SearchMatch, modal_border_size,
+    FilePreviewView, FilePreviewViewStatus, PreviewAudioView, PreviewImageView, SearchMatch,
+    modal_border_size,
 };
 use crate::chrome::text_editor::TextEditor;
 use crate::config::FileLinkAction;
@@ -37,6 +39,7 @@ pub(super) enum FilePreviewStatus {
         truncated: bool,
     },
     Image(LoadedImage),
+    Audio(AudioPreviewState),
 }
 
 pub(super) struct FilePreviewModal {
@@ -160,7 +163,10 @@ impl App {
             .flatten();
 
         match self.shell.file_link_action {
-            FileLinkAction::Editor if !crate::file_links::is_image_path(&link.path) => {
+            FileLinkAction::Editor
+                if !crate::file_links::is_image_path(&link.path)
+                    && !crate::file_links::is_audio_path(&link.path) =>
+            {
                 let resolved = resolve_path(&link.path, cwd.as_deref(), local_home.as_deref());
                 self.open_file_in_editor_popup(machine, resolved, cwd, link.line);
             }
@@ -272,6 +278,16 @@ impl App {
                         modal.matches.clear();
                         modal.active_match = None;
                     }
+                    PreviewContent::Audio(audio) => {
+                        let mut state = AudioPreviewState::new(audio);
+                        state.play(Instant::now(), &self.audio_player_spawner);
+                        modal.status = FilePreviewStatus::Audio(state);
+                        modal.pending_center_target = false;
+                        modal.search_focused = false;
+                        modal.query.clear();
+                        modal.matches.clear();
+                        modal.active_match = None;
+                    }
                 }
             }
             Err(err) => {
@@ -284,6 +300,31 @@ impl App {
             }
         }
         self.sched.mark_dirty(Instant::now());
+    }
+
+    /// Next animation/liveness tick while an audio preview is actively playing.
+    pub(super) fn audio_preview_deadline(&self) -> Option<Instant> {
+        self.file_preview
+            .as_ref()
+            .and_then(|modal| match &modal.status {
+                FilePreviewStatus::Audio(track) => track.next_tick(),
+                _ => None,
+            })
+    }
+
+    /// Advances active audio preview playback state and schedules redraws.
+    pub(super) fn tick_audio_preview(&mut self, now: Instant) -> bool {
+        let Some(modal) = self.file_preview.as_mut() else {
+            return false;
+        };
+        let FilePreviewStatus::Audio(track) = &mut modal.status else {
+            return false;
+        };
+        if track.next_tick().is_some_and(|due| now >= due) {
+            track.tick(now)
+        } else {
+            false
+        }
     }
 
     pub(super) fn render_file_preview(&mut self, buf: &mut ratatui::buffer::Buffer) -> bool {
@@ -328,6 +369,21 @@ impl App {
                 rgba: &img.rgba,
                 use_kitty_graphics,
             }),
+            FilePreviewStatus::Audio(track) => {
+                let now = Instant::now();
+                FilePreviewViewStatus::Audio(PreviewAudioView {
+                    format_label: track.loaded.format_label,
+                    sample_rate: track.loaded.sample_rate,
+                    channels: track.loaded.channels,
+                    duration_ms: track.loaded.duration_ms,
+                    position_ms: track.position_ms(now),
+                    file_bytes: track.loaded.file_bytes,
+                    waveform: &track.loaded.waveform,
+                    playing: track.is_playing(),
+                    finished: track.is_finished(),
+                    playback_error: track.playback_error.as_deref(),
+                })
+            }
         };
         let target_start = modal.link.line.map(|n| n as usize);
         let target_end = modal.link.end_line.map(|n| n as usize).or(target_start);

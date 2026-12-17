@@ -6,6 +6,10 @@ All notable changes to hc-tui are documented here. The format follows
 
 ## Unreleased
 
+### Added
+
+- hc-tui only: Quick Preview now supports clicking audio file links (`.mp3`, `.wav`, `.ogg`, `.flac`) across local and remote machines, decoding in pure Rust (`symphonia`) to display format, sample rate, channel layout, duration, file size, a live waveform, and a scrubbable progress bar, with host playback (`pw-play`, `paplay`, `ffplay`, `play`, `aplay` on Linux; `afplay` on macOS), `Space`/`p` play-pause, `Left`/`Right`/`h`/`l` seek (±5s, `Shift`/`H`/`L` ±15s), click-to-seek, `r`/`0` replay, and deterministic stop/temp-file cleanup on close.
+
 ## 0.1.43 — 2026-12-17
 
 ### Added

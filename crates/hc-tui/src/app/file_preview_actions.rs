@@ -267,6 +267,21 @@ impl App {
                             None => format!("{}{loc}", file.path),
                         };
                         let hint = match self.shell.file_link_action {
+                            FileLinkAction::Preview
+                                if crate::file_links::is_audio_path(&file.path) =>
+                            {
+                                "ctrl+click play"
+                            }
+                            FileLinkAction::Editor
+                                if crate::file_links::is_audio_path(&file.path) =>
+                            {
+                                "ctrl+click play"
+                            }
+                            FileLinkAction::Editor
+                                if crate::file_links::is_image_path(&file.path) =>
+                            {
+                                "ctrl+click preview"
+                            }
                             FileLinkAction::Preview => "ctrl+click preview",
                             FileLinkAction::Editor => "ctrl+click edit",
                             FileLinkAction::External => "ctrl+click open",

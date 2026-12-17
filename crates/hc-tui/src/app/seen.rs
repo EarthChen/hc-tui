@@ -154,6 +154,7 @@ impl Drop for App {
     /// images this client left on the host terminal when `run` ended early
     /// or unwound; a normal exit freed them already.
     fn drop(&mut self) {
+        self.file_preview = None;
         self.release_host_images();
         if let Some(task) = self.seen_task.take() {
             task.abort();

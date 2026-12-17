@@ -132,6 +132,7 @@ impl App {
             file_preview_seq: 0,
             remote_core_target: None,
             open_external: Arc::new(crate::file_links::spawn_external_opener),
+            audio_player_spawner: file_preview_player::default_audio_player_spawner(),
             link_hover: None,
             install: None,
             install_generation: 0,

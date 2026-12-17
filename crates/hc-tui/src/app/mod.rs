@@ -26,9 +26,13 @@ mod draw;
 mod endpoint_navigation;
 mod file_preview;
 mod file_preview_actions;
+mod file_preview_audio;
+mod file_preview_audio_decode;
 mod file_preview_fallback;
 pub(crate) mod file_preview_image;
 mod file_preview_input;
+pub(crate) mod file_preview_player;
+mod file_preview_player_host;
 mod file_preview_worker;
 mod float;
 mod float_draw;
@@ -182,6 +186,8 @@ pub struct App {
     remote_core_target: Option<String>,
     /// Injectable external file opener hook (`ui.file_link_opener`).
     open_external: crate::file_links::ExternalOpener,
+    /// Injectable host audio playback spawner for audio Quick Preview (tests use stubs).
+    audio_player_spawner: file_preview_player::AudioPlayerSpawner,
     /// Subtle bottom-row link hint shown only while holding `Ctrl`/`Super` over a link.
     link_hover: Option<file_preview::LinkHover>,
     /// The installer run in flight or finished, if any.
