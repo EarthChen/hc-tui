@@ -320,6 +320,28 @@ fn graphics_probe_negative_answer_routes_and_other_apc_stays_unknown() {
 }
 
 #[test]
+fn graphics_probe_reply_with_extra_control_keys_still_routes() {
+    let mut f = RawInputByteFramer::for_host_input();
+    f.host_graphics_probe_sent();
+    // Hosts may echo additional control keys alongside the probe id.
+    let out = feed(&mut f, b"\x1b_Gi=31,q=2;OK\x1b\\");
+    assert!(
+        matches!(&out[0], Decoded::Reply(HostReply::KittyGraphics(true))),
+        "extra control keys must not hide the probe reply: {out:?}"
+    );
+
+    let mut f = RawInputByteFramer::for_host_input();
+    f.host_graphics_probe_sent();
+    // …but a reply whose id is not the probe's stays unknown even when
+    // other keys are present.
+    let out = feed(&mut f, b"\x1b_Gq=2,i=32;OK\x1b\\");
+    assert!(
+        matches!(&out[0], Decoded::Ui(UiEvent::Unsupported)),
+        "a non-probe id must not decode as a graphics reply: {out:?}"
+    );
+}
+
+#[test]
 fn primary_device_attributes_close_the_graphics_probe_window() {
     let mut f = RawInputByteFramer::for_host_input();
     f.host_graphics_probe_sent();
