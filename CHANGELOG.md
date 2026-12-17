@@ -6,6 +6,8 @@ All notable changes to hc-tui are documented here. The format follows
 
 ## Unreleased
 
+## 0.1.42 — 2026-12-17
+
 ### Added
 
 - hc-tui only: `Ctrl+Left-Click` (or `Super+Left-Click`) on OSC 8 `file://` URIs and plain-text file paths (with optional `:line`, `:line:col`, `:start-end`, or `#Lstart[-Lend]` suffixes, including soft-wrapped lines) opens a built-in read-only **Quick Preview** modal instead of ignoring file links or passing them to `xdg-open`/`open`. Files are read asynchronously from the clicked pane's machine via `file.read` (with bounded `machine.exec` fallback), auto-scroll and highlight target lines/ranges, support in-preview search (`/` / `n` / `N`), horizontal pan (`h`/`l`), copying the resolved path (`c`), launching `$EDITOR` at line in an ephemeral popup on the target machine (`e`), and running an optional parameterized `[ui] file_link_opener` (`o`). Holding `Ctrl`/`Super` over a link displays a zero-overhead bottom-row target hint, and `[ui] file_link_action` (`"preview"` default, `"editor"`, or `"external"`) configures the click default.
