@@ -229,6 +229,9 @@ Limits of this first version:
 - **Direct uploads only.** A program that asks the terminal to read a file or shared memory (`t=f`, `t=t`, `t=s`)
   gets an error reply. The client never reads a file a pane program names. Panes of a remote machine show images the
   same way: the picture travels in the pane's output stream and your own terminal draws it.
+- **No images inside popups.** A program running in a popup, peek or floating pane terminal never shows images at all:
+  hc-tui composes popup terminals as cells only and collects placements only from the tiled panes. herdr 0.9.5 renders
+  them through its `SurfaceGraphicsTarget::Popup` overlay channel; that is not implemented here.
 - **No Unicode placeholders.** A placement made of placeholder cells stays blank.
 - **No history for a late viewer.** The core keeps no pixels, so a client that attaches later does not see images
   drawn earlier, and each client shows only what it was attached for. With several viewers every one answers and
