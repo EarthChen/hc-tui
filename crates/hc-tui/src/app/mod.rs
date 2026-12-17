@@ -426,6 +426,14 @@ pub struct App {
     /// primary DA proves the query pipeline works.
     probe_keyboard_flags: Option<u16>,
     probe_device_attributes: bool,
+    /// Startup kitty graphics probe answer: `Some(true)` only when the
+    /// host answered `ESC_Gi=31;OK ESC\` before its primary DA reply;
+    /// `Some(false)` for a negative answer or a DA without one; `None`
+    /// until the probe resolves.
+    host_kitty_graphics: Option<bool>,
+    /// One-time notice that the host cannot draw images while the
+    /// setting is on.
+    kitty_graphics_unsupported_notified: bool,
     /// DECRPM `?1016$p` answer — the reference's `sgr_pixel_mouse`:
     /// `Some(true)` only on a recognized-and-reset report; `None` when
     /// it never answered. `?1016h` stays off until cell geometry can

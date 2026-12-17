@@ -301,7 +301,7 @@ impl App {
     /// Returns the centered Kitty graphics placement for an open image preview
     /// modal when `terminal.kitty_graphics` is enabled.
     pub(super) fn preview_graphics_wanted(&self) -> Vec<crate::kitty_graphics::Wanted> {
-        if !self.shell.kitty_graphics {
+        if !self.host_graphics_enabled() {
             return Vec::new();
         }
         let Some(modal) = self.file_preview.as_ref() else {

@@ -265,6 +265,8 @@ impl App {
             host_erase_is_ctrl_h: false,
             probe_keyboard_flags: None,
             probe_device_attributes: false,
+            host_kitty_graphics: None,
+            kitty_graphics_unsupported_notified: false,
             host_sgr_pixel_mouse: None,
             host_pixel_mouse_active: false,
             host_mouse_capture_active: mouse_capture,

@@ -85,6 +85,7 @@ impl App {
         self.shell = next;
         if previous.kitty_graphics != self.shell.kitty_graphics {
             self.apply_kitty_graphics();
+            self.notice_unsupported_kitty_graphics();
         }
         self.prefix.reset();
         self.release_pane_mouse();

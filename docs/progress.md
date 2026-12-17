@@ -784,3 +784,29 @@
   test keeps `latest` through quiet follow-up reports.
 - Gates: fmt, all-target clippy with denied warnings and the full
   suite pass on every commit (4475fe3, merged as 4aee402).
+
+## Host kitty-graphics probe (branch feat/kitty-host-probe)
+
+- The startup capability query now asks the host for kitty graphics
+  support: the APC `ESC_Gi=31,s=1,v=1,a=q,t=d,f=24;AAAA ESC\` probe
+  sits right before the `CSI c` primary-DA canary. A supporting host
+  answers `ESC_Gi=31;OK ESC\` before its DA; a non-supporting host
+  answers only the DA, which resolves the probe as unsupported.
+- The single input reader accepts a graphics APC only inside that probe
+  window (opened by the startup query, closed by the DA canary or the
+  quiet window); any other `ESC_G` — including a pane-program APC that
+  reached the input stream — drops without ever becoming a host reply.
+  Probe replies split across reads stitch back together.
+- App state tracks the probe as `None`/`Some(false)`/`Some(true)`. Host
+  image emission now requires both `terminal.kitty_graphics` and a
+  positive reply: before the probe resolves, nothing is emitted; a
+  positive reply starts uploads on the next frame, and the content-digest
+  dedup absorbs any repeats. With the setting on and no support, a
+  one-time notice (`Images unavailable`) explains why images stay hidden.
+- Tests: query order and bytes, in/out-of-window reply parsing including
+  negative answers and split reads, gating off before the reply and on
+  after it, the one-time notice, DA-only resolution, and the existing
+  pane/preview graphics suites now running with an explicit positive
+  probe.
+- Gates: fmt, all-target clippy with denied warnings and the full suite
+  pass on every commit.

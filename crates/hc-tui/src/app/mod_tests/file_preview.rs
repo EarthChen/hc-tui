@@ -625,6 +625,7 @@ async fn ctrl_click_local_png_renders_kitty_graphics_and_clears_on_close() {
     vt.feed(b"look at sample.png now");
     let PreviewHarness { mut app, .. } = app_for_pane("t1", dir.path().to_str().unwrap(), vt);
     app.shell.kitty_graphics = true;
+    app.host_kitty_graphics = Some(true);
     app.host_facts.cell_px = Some((10, 20));
     draw_to(&mut app, 100, 30);
     let rect = app.hit_map.panes[0].inner_rect;

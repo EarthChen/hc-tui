@@ -98,7 +98,10 @@ fn image_vt() -> hc_vt::Vt {
 }
 
 fn app(ids: &[&str], graphics: bool) -> App {
-    let (app, _) = routing_app_with(ids, &image_vt, |shell| shell.kitty_graphics = graphics);
+    let (mut app, _) = routing_app_with(ids, &image_vt, |shell| shell.kitty_graphics = graphics);
+    if graphics {
+        app.host_kitty_graphics = Some(true);
+    }
     app
 }
 
@@ -158,6 +161,18 @@ async fn a_remote_machines_pane_shows_its_image_like_a_local_one() {
     // program runs does not matter; only the host terminal draws it.
     let mut app = app(&["host-a/t1"], true);
     let mut term = term();
+    let out = frame(&mut app, &mut term);
+    assert!(out.contains("a=t,t=d,f=32"), "{out:?}");
+    assert!(out.contains("a=p,i=10000,"), "{out:?}");
+}
+
+#[tokio::test]
+async fn images_wait_for_a_positive_host_graphics_probe() {
+    let (mut app, _) = routing_app_with(&["t1"], &image_vt, |shell| shell.kitty_graphics = true);
+    let mut term = term();
+    // Before the probe reply arrives the host gets no image commands.
+    assert_eq!(frame(&mut app, &mut term), "");
+    app.on_host_reply(crate::host::HostReply::KittyGraphics(true));
     let out = frame(&mut app, &mut term);
     assert!(out.contains("a=t,t=d,f=32"), "{out:?}");
     assert!(out.contains("a=p,i=10000,"), "{out:?}");
