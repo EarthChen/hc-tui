@@ -654,6 +654,60 @@ async fn ctrl_click_local_png_renders_kitty_graphics_and_clears_on_close() {
     assert!(clear_cmds.contains("\x1b_Ga=d"), "{clear_cmds:?}");
 }
 
+/// The terminal popup is painted *under* the Quick Preview modal, and
+/// popup terminals never draw images — so a popup behind the preview
+/// neither covers nor crops the preview's whole placement. This pins the
+/// scope decision: only `cover_popup_start` (the preview's own modal)
+/// starts a content scope.
+#[tokio::test]
+async fn a_popup_behind_the_preview_neither_crops_nor_covers_its_image() {
+    let dir = crate::test_support::TestDir::new("hctui-preview-popup");
+    let file = dir.join("sample.png");
+    std::fs::write(&file, encode_test_png(64, 32)).unwrap();
+
+    let mut vt = hc_vt::Vt::new(80, 10, 1024);
+    vt.feed(b"look at sample.png now");
+    let PreviewHarness { mut app, .. } = app_for_pane("t1", dir.path().to_str().unwrap(), vt);
+    app.shell.kitty_graphics = true;
+    app.host_facts.cell_px = Some((10, 20));
+    draw_to(&mut app, 100, 30);
+
+    let rect = app.hit_map.panes[0].inner_rect;
+    ctrl_click(&mut app, rect.x + 10, rect.y);
+    recv_preview_response(&mut app).await;
+
+    // A terminal popup opens over the pane. Paint order puts it under the
+    // modal regardless of when it was opened; its pane never attaches in
+    // this test — the popup frame's geometry and occlusion depend only on
+    // the popup state, not the attach.
+    let pane = app.new_pane();
+    app.popup = Some(crate::app::popup::PopupState {
+        pane,
+        terminal: "t8".into(),
+        width: None,
+        height: None,
+        owner_tab: app.projection.snapshot.focused_tab_id.clone(),
+        persistent: false,
+        key: None,
+        created_ms: 8,
+        seen: false,
+        worker: None,
+    });
+    draw_to(&mut app, 100, 30);
+    assert_eq!(
+        app.graphics_frame.len(),
+        1,
+        "only the preview wants graphics"
+    );
+    let out = String::from_utf8_lossy(&app.frame_graphics(false)).into_owned();
+    assert_eq!(
+        out.matches("a=p,").count(),
+        1,
+        "the popup behind and the modal itself crop nothing: {out:?}"
+    );
+    assert!(!out.contains("a=d,"), "nothing deleted: {out:?}");
+}
+
 #[tokio::test]
 async fn local_png_falls_back_to_halfblocks_when_the_probe_is_negative() {
     let dir = crate::test_support::TestDir::new("hctui-preview-probe-neg");
