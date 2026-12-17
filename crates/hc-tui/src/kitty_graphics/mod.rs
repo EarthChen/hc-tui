@@ -15,6 +15,8 @@ mod encode;
 mod encode_tests;
 mod host;
 mod occlusion;
+#[cfg(test)]
+mod occlusion_host_tests;
 mod sha256;
 #[cfg(test)]
 mod tests;
