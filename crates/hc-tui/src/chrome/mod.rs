@@ -24,6 +24,7 @@ mod elevation_tests;
 pub mod endpoint_agents;
 pub mod endpoint_sidebar;
 pub mod endpoint_sidebar_expanded;
+mod endpoint_sidebar_footer;
 pub mod endpoint_sidebar_row;
 pub mod endpoints;
 pub(crate) mod extra_hits;
@@ -72,6 +73,7 @@ mod sidebar_rail_spaces;
 #[cfg(test)]
 mod sidebar_rail_tests;
 pub mod sidebar_render;
+pub(crate) mod sidebar_tab_rows;
 pub mod snapshot;
 pub(crate) mod space_marks;
 #[cfg(test)]
@@ -129,6 +131,9 @@ pub struct ClientShellConfig {
     pub fold_worker_helpers: bool,
     pub fold_idle_agents: bool,
     pub pinned_agents: bool,
+    /// `ui.workspace_tab_rows` — tab and agent child rows under each
+    /// workspace in the expanded sidebar.
+    pub workspace_tab_rows: bool,
     pub compact_sidebar: bool,
     pub sidebar_search_bar: bool,
     pub space_identity_marks: SpaceIdentityMarkStyle,
@@ -234,6 +239,7 @@ impl ClientShellConfig {
             fold_worker_helpers: ui.fold_worker_helpers,
             fold_idle_agents: ui.fold_idle_agents,
             pinned_agents: ui.pinned_agents,
+            workspace_tab_rows: ui.workspace_tab_rows,
             compact_sidebar: ui.compact_sidebar,
             sidebar_search_bar: ui.sidebar_search_bar,
             space_identity_marks: ui.space_identity_marks,
