@@ -136,12 +136,10 @@ pub(crate) fn parse_file_uri(raw: &str) -> Option<FileLink> {
         } else {
             return None;
         }
-    } else if let Some(rest) = strip_ascii_prefix(without_query, "file:/")
-        .or_else(|| strip_ascii_prefix(without_query, "sandbox:/"))
-    {
-        format!("/{}", rest.trim_start_matches('/'))
     } else {
-        return None;
+        let rest = strip_ascii_prefix(without_query, "file:/")
+            .or_else(|| strip_ascii_prefix(without_query, "sandbox:/"))?;
+        format!("/{}", rest.trim_start_matches('/'))
     };
     let decoded = percent_decode(&path_raw)?;
     if decoded.is_empty()
