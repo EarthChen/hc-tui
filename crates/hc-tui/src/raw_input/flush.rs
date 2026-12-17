@@ -111,6 +111,16 @@ impl RawInputByteFramer {
             self.held_pending_host_reply_esc = false;
         }
 
+        if self.host_graphics_probe_awaited
+            && self.buffer.as_slice() == b"\x1b_"
+            && !self.held_pending_host_reply_esc
+            && !mouse_wait_served
+        {
+            // A graphics reply can split right after its APC introducer.
+            self.held_pending_host_reply_esc = true;
+            return chunks;
+        }
+
         if self.host_cell_size_replies_awaited > 0
             && starts_with_incomplete_host_cell_size_report(&self.buffer)
         {

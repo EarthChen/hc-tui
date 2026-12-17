@@ -285,3 +285,63 @@ fn idle_flush_keeps_pending_but_holds_mouse_tail() {
         DISAMBIGUATED_MOUSE_TAIL_FLUSH_TIMEOUT_MS
     );
 }
+
+#[test]
+fn graphics_probe_reply_routes_only_inside_its_window() {
+    let mut f = RawInputByteFramer::for_host_input();
+    f.host_graphics_probe_sent();
+    let out = feed(&mut f, b"\x1b_Gi=31;OK\x1b\\");
+    assert!(
+        matches!(&out[0], Decoded::Reply(HostReply::KittyGraphics(true))),
+        "{out:?}"
+    );
+    // The window closes after the probe's one answer.
+    let out = feed(&mut f, b"\x1b_Gi=31;OK\x1b\\");
+    assert!(out.is_empty(), "out-of-window graphics APC leaked: {out:?}");
+}
+
+#[test]
+fn graphics_probe_negative_answer_routes_and_other_apc_stays_unknown() {
+    let mut f = RawInputByteFramer::for_host_input();
+    f.host_graphics_probe_sent();
+    let out = feed(&mut f, b"\x1b_Gi=31;ENOTSUP\x1b\\");
+    assert!(
+        matches!(&out[0], Decoded::Reply(HostReply::KittyGraphics(false))),
+        "{out:?}"
+    );
+
+    let mut f = RawInputByteFramer::for_host_input();
+    f.host_graphics_probe_sent();
+    let out = feed(&mut f, b"\x1b_Gi=32;OK\x1b\\");
+    assert!(
+        matches!(&out[0], Decoded::Ui(UiEvent::Unsupported)),
+        "a non-probe APC must not decode as a graphics reply: {out:?}"
+    );
+}
+
+#[test]
+fn primary_device_attributes_close_the_graphics_probe_window() {
+    let mut f = RawInputByteFramer::for_host_input();
+    f.host_graphics_probe_sent();
+    let out = feed(&mut f, b"\x1b[?62;22c");
+    assert!(matches!(
+        &out[0],
+        Decoded::Reply(HostReply::PrimaryDeviceAttributes)
+    ));
+    // A non-supporting host answers only the DA; a late graphics APC is
+    // no longer a reply.
+    let out = feed(&mut f, b"\x1b_Gi=31;OK\x1b\\");
+    assert!(out.is_empty(), "late graphics APC leaked: {out:?}");
+}
+
+#[test]
+fn split_graphics_probe_reply_stitches_back_together() {
+    let mut f = RawInputByteFramer::for_host_input();
+    f.host_graphics_probe_sent();
+    assert!(feed(&mut f, b"\x1b_").is_empty());
+    let out = feed(&mut f, b"Gi=31;OK\x1b\\");
+    assert!(
+        matches!(&out[0], Decoded::Reply(HostReply::KittyGraphics(true))),
+        "{out:?}"
+    );
+}
