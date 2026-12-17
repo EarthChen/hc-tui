@@ -111,7 +111,7 @@ impl RawInputByteFramer {
             self.held_pending_host_reply_esc = false;
         }
 
-        if self.host_graphics_probe_awaited
+        if self.host_graphics_reply_awaited
             && self.buffer.as_slice() == b"\x1b_"
             && !self.held_pending_host_reply_esc
             && !mouse_wait_served

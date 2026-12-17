@@ -89,28 +89,20 @@ impl App {
         let appearance = self.host_appearance;
         let mut facts = self.host_facts.clone();
         let mut query_colors = false;
-        let mut graphics_support_changed = false;
+        let graphics_before = self.host_kitty_graphics;
         for reply in replies {
             match reply {
                 HostReply::KeyboardFlags(flags) if !self.probe_device_attributes => {
                     self.probe_keyboard_flags = Some(flags);
                 }
                 HostReply::KittyGraphics(supported) if !self.probe_device_attributes => {
-                    if self.host_kitty_graphics.is_none() {
-                        self.host_kitty_graphics = Some(supported);
-                        // Only support turns the frame visual: images
-                        // may now start emitting. `false` keeps the
-                        // unchanged nothing.
-                        graphics_support_changed = supported;
-                    }
+                    self.host_kitty_graphics.get_or_insert(supported);
                 }
                 HostReply::PrimaryDeviceAttributes => {
                     self.probe_device_attributes = true;
                     // The graphics answer precedes the DA canary, so a
                     // DA without one means the host does not support it.
-                    if self.host_kitty_graphics.is_none() {
-                        self.host_kitty_graphics = Some(false);
-                    }
+                    self.host_kitty_graphics.get_or_insert(false);
                 }
                 HostReply::SgrPixelMouse(supported) => self.host_sgr_pixel_mouse = Some(supported),
                 HostReply::Dark | HostReply::Light => {
@@ -142,6 +134,10 @@ impl App {
         // method itself never repeats.
         self.notice_unsupported_kitty_graphics();
         let facts_changed = self.set_host_facts(facts);
+        // Only a positive resolution turns the frame visual: images may
+        // now start emitting; `false` keeps the unchanged nothing.
+        let graphics_support_changed =
+            graphics_before.is_none() && self.host_kitty_graphics == Some(true);
         appearance != self.host_appearance || facts_changed || graphics_support_changed
     }
 

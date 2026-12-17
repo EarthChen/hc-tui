@@ -66,7 +66,7 @@ pub(crate) struct RawInputByteFramer {
     /// The startup capability query includes the kitty graphics APC
     /// probe; its answer is only a reply until the following DA arrives
     /// (or the quiet window expires).
-    host_graphics_probe_awaited: bool,
+    host_graphics_reply_awaited: bool,
     /// Last query sent or reply received. Hosts may answer only part
     /// of a query (or none), so the reply counters alone never expire.
     host_reply_activity_at: Option<Instant>,
@@ -174,7 +174,7 @@ impl RawInputByteFramer {
     /// written before its `CSI c` canary, so an answer is accepted only
     /// until that DA reply (or the quiet window) closes the probe.
     pub(crate) fn host_graphics_probe_sent(&mut self) {
-        self.host_graphics_probe_awaited = true;
+        self.host_graphics_reply_awaited = true;
         self.held_pending_host_reply_esc = false;
         self.host_reply_activity_at = Some(Instant::now());
     }
@@ -183,7 +183,7 @@ impl RawInputByteFramer {
         (self.host_color_replies_awaited > 0
             || self.host_cell_size_replies_awaited > 0
             || self.host_appearance_reply_awaited
-            || self.host_graphics_probe_awaited)
+            || self.host_graphics_reply_awaited)
             && self
                 .host_reply_activity_at
                 .is_some_and(|at| at.elapsed() < HOST_REPLY_QUIET_WINDOW)
@@ -198,7 +198,7 @@ impl RawInputByteFramer {
         self.host_color_replies_awaited = 0;
         self.host_cell_size_replies_awaited = 0;
         self.host_appearance_reply_awaited = false;
-        self.host_graphics_probe_awaited = false;
+        self.host_graphics_reply_awaited = false;
         self.held_pending_host_reply_esc = false;
         self.host_reply_activity_at = None;
     }
@@ -353,9 +353,7 @@ impl RawInputByteFramer {
             };
             use crate::host::HostReply as H;
             if matches!(event, Decoded::Reply(H::KittyGraphics(_))) {
-                if self.host_graphics_probe_awaited {
-                    self.host_graphics_probe_awaited = false;
-                } else {
+                if !self.host_graphics_reply_awaited {
                     // Outside its window a graphics APC is not a host
                     // reply; consume it instead of letting the chunk
                     // decode again as one.
@@ -363,10 +361,11 @@ impl RawInputByteFramer {
                     self.buffer.drain(..consumed);
                     continue;
                 }
+                self.host_graphics_reply_awaited = false;
             } else if matches!(event, Decoded::Reply(H::PrimaryDeviceAttributes)) {
                 // The DA canary ends the probe: a host that did not
                 // answer before it does not support graphics.
-                self.host_graphics_probe_awaited = false;
+                self.host_graphics_reply_awaited = false;
             }
             if matches!(
                 event,
