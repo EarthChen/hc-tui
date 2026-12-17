@@ -8,8 +8,8 @@ use hc_proto::client::Client;
 use serde_json::json;
 
 use super::file_preview_worker::{
-    LoadedPreview, MAX_PREVIEW_BYTES, PREVIEW_LINE_LIMIT, ReadError, ReadRequest, RpcOutcome,
-    is_method_unavailable, window_offset,
+    LoadedPreview, MAX_PREVIEW_BYTES, PREVIEW_LINE_LIMIT, PreviewContent, ReadError, ReadRequest,
+    RpcOutcome, is_method_unavailable, window_offset,
 };
 use crate::selection::base64_decode;
 
@@ -269,10 +269,12 @@ pub(super) fn decode_raw_bytes(
     Ok(LoadedPreview {
         resolved_path,
         home,
-        first_line: start_idx + 1,
-        total_lines,
-        lines: all_lines[start_idx..end_idx].to_vec(),
-        truncated: byte_truncated || windowed,
+        content: PreviewContent::Text {
+            first_line: start_idx + 1,
+            total_lines,
+            lines: all_lines[start_idx..end_idx].to_vec(),
+            truncated: byte_truncated || windowed,
+        },
     })
 }
 
@@ -299,10 +301,12 @@ pub(super) fn build_loaded_preview(
     LoadedPreview {
         resolved_path,
         home,
-        first_line: first_line.max(1),
-        total_lines: total,
-        lines,
-        truncated: extra_truncated || byte_truncated || windowed,
+        content: PreviewContent::Text {
+            first_line: first_line.max(1),
+            total_lines: total,
+            lines,
+            truncated: extra_truncated || byte_truncated || windowed,
+        },
     }
 }
 

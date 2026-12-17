@@ -6,6 +6,14 @@ All notable changes to hc-tui are documented here. The format follows
 
 ## Unreleased
 
+### Added
+
+- hc-tui only: Quick Preview now renders clicked raster image links (`.png`, `.jpg`, `.jpeg`, `.gif`, `.webp`, `.bmp`) across local and remote machines, displaying format, dimensions, and file size with full-resolution Kitty graphics when `[terminal] kitty_graphics = true` (and a 24-bit TrueColor half-block fallback otherwise).
+
+### Fixed
+
+- Plain-text and OSC 8 file-link resolution now handles single-slash `file:/...` and `sandbox:/...` paths without prepending the pane's working directory, recognizes bare image filenames, and rejects unrelated URI schemes (`data:`, `vscode:`, etc.) from matching as relative paths.
+
 ## 0.1.42 — 2026-12-17
 
 ### Added

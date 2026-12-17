@@ -7,13 +7,18 @@ use hc_proto::watch::OpenRpc;
 use ratatui::layout::Rect;
 
 use super::App;
-use super::file_preview_worker::{self, ReadRequest, ReadResponse};
+use super::file_preview_image::LoadedImage;
+use super::file_preview_worker::{self, PreviewContent, ReadRequest, ReadResponse};
 use crate::chrome::file_preview::{
-    FilePreviewView, FilePreviewViewStatus, SearchMatch, modal_border_size,
+    FilePreviewView, FilePreviewViewStatus, PreviewImageView, SearchMatch, modal_border_size,
 };
 use crate::chrome::text_editor::TextEditor;
 use crate::config::FileLinkAction;
 use crate::file_links::{FileLink, display_path_with_home, resolve_path};
+
+/// Synthetic pane key used by `HostGraphics` to track the modal's Kitty image
+/// separately from tiled terminal panes.
+pub(super) const PREVIEW_GRAPHICS_PANE: &str = "\0file-preview";
 
 /// Hover feedback shown on the bottom row while holding `Ctrl`/`Super` over a link.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -31,6 +36,7 @@ pub(super) enum FilePreviewStatus {
         lines: Vec<String>,
         truncated: bool,
     },
+    Image(LoadedImage),
 }
 
 pub(super) struct FilePreviewModal {
@@ -154,7 +160,7 @@ impl App {
             .flatten();
 
         match self.shell.file_link_action {
-            FileLinkAction::Editor => {
+            FileLinkAction::Editor if !crate::file_links::is_image_path(&link.path) => {
                 let resolved = resolve_path(&link.path, cwd.as_deref(), local_home.as_deref());
                 self.open_file_in_editor_popup(machine, resolved, cwd, link.line);
             }
@@ -171,7 +177,7 @@ impl App {
                     self.open_file_preview(machine, cwd, local_home, link);
                 }
             }
-            FileLinkAction::Preview => {
+            FileLinkAction::Preview | FileLinkAction::Editor => {
                 self.open_file_preview(machine, cwd, local_home, link);
             }
         }
@@ -234,22 +240,39 @@ impl App {
                 if loaded.home.is_some() {
                     modal.home = loaded.home;
                 }
-                modal.status = FilePreviewStatus::Ready {
-                    first_line: loaded.first_line,
-                    total_lines: loaded.total_lines,
-                    lines: loaded.lines,
-                    truncated: loaded.truncated,
-                };
-                modal.recompute_matches();
-                let (_, bh) = modal_border_size(Rect::new(0, 0, self.area.0, self.area.1));
-                let est_rows = usize::from(bh.saturating_sub(7).max(1));
-                if let Some(target) = modal.link.line {
-                    let FilePreviewStatus::Ready { first_line, .. } = &modal.status else {
-                        unreachable!();
-                    };
-                    modal.center_on_line((target as usize).saturating_sub(*first_line), est_rows);
+                match loaded.content {
+                    PreviewContent::Text {
+                        first_line,
+                        total_lines,
+                        lines,
+                        truncated,
+                    } => {
+                        modal.status = FilePreviewStatus::Ready {
+                            first_line,
+                            total_lines,
+                            lines,
+                            truncated,
+                        };
+                        modal.recompute_matches();
+                        let (_, bh) = modal_border_size(Rect::new(0, 0, self.area.0, self.area.1));
+                        let est_rows = usize::from(bh.saturating_sub(7).max(1));
+                        if let Some(target) = modal.link.line {
+                            modal.center_on_line(
+                                (target as usize).saturating_sub(first_line),
+                                est_rows,
+                            );
+                        }
+                        modal.pending_center_target = modal.link.line.is_some();
+                    }
+                    PreviewContent::Image(image) => {
+                        modal.status = FilePreviewStatus::Image(image);
+                        modal.pending_center_target = false;
+                        modal.search_focused = false;
+                        modal.query.clear();
+                        modal.matches.clear();
+                        modal.active_match = None;
+                    }
                 }
-                modal.pending_center_target = modal.link.line.is_some();
             }
             Err(err) => {
                 modal.resolved_path = err.resolved_path;
@@ -265,6 +288,7 @@ impl App {
 
     pub(super) fn render_file_preview(&mut self, buf: &mut ratatui::buffer::Buffer) -> bool {
         let has_opener = !self.shell.file_link_opener.is_empty();
+        let use_kitty_graphics = self.shell.kitty_graphics;
         let Some(modal) = self.file_preview.as_mut() else {
             self.file_preview_hits = Default::default();
             return false;
@@ -294,6 +318,16 @@ impl App {
                 lines,
                 truncated: *truncated,
             },
+            FilePreviewStatus::Image(img) => FilePreviewViewStatus::Image(PreviewImageView {
+                format_label: img.format_label,
+                orig_width: img.orig_width,
+                orig_height: img.orig_height,
+                width: img.width,
+                height: img.height,
+                file_bytes: img.file_bytes,
+                rgba: &img.rgba,
+                use_kitty_graphics,
+            }),
         };
         let target_start = modal.link.line.map(|n| n as usize);
         let target_end = modal.link.end_line.map(|n| n as usize).or(target_start);

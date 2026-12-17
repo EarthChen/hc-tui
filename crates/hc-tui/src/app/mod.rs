@@ -27,6 +27,7 @@ mod endpoint_navigation;
 mod file_preview;
 mod file_preview_actions;
 mod file_preview_fallback;
+pub(crate) mod file_preview_image;
 mod file_preview_input;
 mod file_preview_worker;
 mod float;

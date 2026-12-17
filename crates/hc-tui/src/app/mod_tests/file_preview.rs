@@ -551,10 +551,12 @@ async fn stale_preview_response_is_ignored_and_live_reload_updates_link_settings
         result: Ok(crate::app::file_preview_worker::LoadedPreview {
             resolved_path: "/work/src/one.rs".into(),
             home: None,
-            first_line: 1,
-            total_lines: 1,
-            lines: vec!["stale_content".into()],
-            truncated: false,
+            content: crate::app::file_preview_worker::PreviewContent::Text {
+                first_line: 1,
+                total_lines: 1,
+                lines: vec!["stale_content".into()],
+                truncated: false,
+            },
         }),
     });
     assert!(
@@ -577,4 +579,147 @@ async fn stale_preview_response_is_ignored_and_live_reload_updates_link_settings
     app.reload_config();
     assert_eq!(app.shell.file_link_action, FileLinkAction::External);
     assert_eq!(app.shell.file_link_opener, vec!["zed", "{path}:{line}"]);
+}
+
+fn encode_test_png(width: u32, height: u32) -> Vec<u8> {
+    let img = image::RgbaImage::from_fn(width, height, |x, y| {
+        image::Rgba([(x * 40) as u8, (y * 60) as u8, 200, 255])
+    });
+    let mut out = Vec::new();
+    let encoder = image::codecs::png::PngEncoder::new(&mut out);
+    image::ImageEncoder::write_image(
+        encoder,
+        img.as_raw(),
+        width,
+        height,
+        image::ExtendedColorType::Rgba8,
+    )
+    .expect("encode png");
+    out
+}
+
+fn encode_test_jpeg(width: u32, height: u32) -> Vec<u8> {
+    let img = image::RgbImage::from_fn(width, height, |x, y| {
+        image::Rgb([(x * 20) as u8, (y * 40) as u8, 120])
+    });
+    let mut out = Vec::new();
+    let encoder = image::codecs::jpeg::JpegEncoder::new(&mut out);
+    image::ImageEncoder::write_image(
+        encoder,
+        img.as_raw(),
+        width,
+        height,
+        image::ExtendedColorType::Rgb8,
+    )
+    .expect("encode jpeg");
+    out
+}
+
+#[tokio::test]
+async fn ctrl_click_local_png_renders_kitty_graphics_and_clears_on_close() {
+    let dir = crate::test_support::TestDir::new("hctui-preview-png");
+    let file = dir.join("sample.png");
+    std::fs::write(&file, encode_test_png(64, 32)).unwrap();
+
+    let mut vt = hc_vt::Vt::new(80, 10, 1024);
+    vt.feed(b"look at sample.png now");
+    let PreviewHarness { mut app, .. } = app_for_pane("t1", dir.path().to_str().unwrap(), vt);
+    app.shell.kitty_graphics = true;
+    app.host_facts.cell_px = Some((10, 20));
+    draw_to(&mut app, 100, 30);
+    let rect = app.hit_map.panes[0].inner_rect;
+
+    ctrl_click(&mut app, rect.x + 10, rect.y);
+    recv_preview_response(&mut app).await;
+    let screen = buffer_text(&draw_to(&mut app, 100, 30));
+    assert!(
+        screen.contains("PNG") && screen.contains("64") && screen.contains("32"),
+        "image sub-header should show format and dimensions:\n{screen}"
+    );
+    assert!(
+        screen.contains("c copy path") && !screen.contains("e edit"),
+        "image footer should omit text-only edit hint:\n{screen}"
+    );
+    assert_eq!(app.graphics_frame.len(), 1);
+    let upload_cmds = String::from_utf8_lossy(&app.frame_graphics(false)).into_owned();
+    assert!(upload_cmds.contains("\x1b_Ga=t"), "{upload_cmds:?}");
+    assert!(upload_cmds.contains("\x1b_Ga=p"), "{upload_cmds:?}");
+
+    // Closing the modal deletes the preview placement from the host terminal.
+    press_key(&mut app, Key::Escape);
+    assert!(app.file_preview.is_none());
+    draw_to(&mut app, 100, 30);
+    let clear_cmds = String::from_utf8_lossy(&app.frame_graphics(false)).into_owned();
+    assert!(clear_cmds.contains("\x1b_Ga=d"), "{clear_cmds:?}");
+}
+
+#[tokio::test]
+async fn ctrl_click_remote_jpeg_uses_machine_exec_and_halfblock_fallback() {
+    let mut vt = hc_vt::Vt::new(80, 10, 1024);
+    vt.feed(b"see sandbox:/srv/img/card.jpg ok");
+    let PreviewHarness {
+        mut app,
+        host_bytes,
+        ..
+    } = app_for_pane("host-a/t1", "/srv/work", vt);
+    app.shell.kitty_graphics = false;
+
+    let jpeg = encode_test_jpeg(16, 8);
+    let mut payload = format!("OK\t{}\t/srv/img/card.jpg\n", jpeg.len()).into_bytes();
+    payload.extend_from_slice(&jpeg);
+    let b64 = crate::selection::base64_encode(&payload);
+
+    let (rpc_tx, rpc_rx) = mpsc::channel(4);
+    let (req_tx, mut req_rx) = mpsc::channel(16);
+    let _server = serve(
+        rpc_rx,
+        req_tx,
+        PREVIEW_METHODS,
+        Arc::new(move |req: &Value| match req["method"].as_str() {
+            Some("machine.exec") => Ok(json!({
+                "code": 0, "signal": null,
+                "stdout": b64,
+                "stderr": "",
+                "truncated": false, "timed_out": false, "ms": 1,
+            })),
+            _ => rpc_error(-32601, "unknown_method"),
+        }),
+    );
+    app.set_operations(testcore::shared_rpc_opener(rpc_tx));
+
+    draw_to(&mut app, 100, 30);
+    let rect = app.hit_map.panes[0].inner_rect;
+    ctrl_click(&mut app, rect.x + 12, rect.y);
+    recv_preview_response(&mut app).await;
+
+    // Verify `sandbox:/srv/img/card.jpg` resolved cleanly without cwd prefix.
+    let mut saw_exec = false;
+    while let Ok(req) = req_rx.try_recv() {
+        if req["method"] == "machine.exec" {
+            assert_eq!(req["params"]["on"], "host-a");
+            assert_eq!(req["params"]["argv"][4], "/srv/img/card.jpg");
+            saw_exec = true;
+        }
+    }
+    assert!(saw_exec, "expected machine.exec image fetch");
+
+    let screen = buffer_text(&draw_to(&mut app, 100, 30));
+    assert!(
+        screen.contains("host-a") && screen.contains("/srv/img/card.jpg"),
+        "{screen}"
+    );
+    assert!(
+        screen.contains("JPG") && screen.contains("16") && screen.contains("8"),
+        "{screen}"
+    );
+    assert!(
+        screen.contains('\u{2580}'),
+        "half-block fallback should paint upper-half block glyphs:\n{screen}"
+    );
+
+    // `c` copies the resolved image path via OSC 52.
+    press_char(&mut app, 'c');
+    let osc52 = String::from_utf8_lossy(&host_bytes.lock().unwrap()).into_owned();
+    let expected = crate::selection::osc52_sequence(b"/srv/img/card.jpg");
+    assert!(osc52.contains(&expected), "{osc52:?}");
 }

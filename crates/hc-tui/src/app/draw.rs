@@ -350,6 +350,9 @@ pub fn draw(app: &mut App, frame: &mut ratatui::Frame, now: Instant) {
         cursor,
         pane_overlay_flatten,
     );
+    if app.file_preview.is_some() {
+        app.graphics_frame = app.preview_graphics_wanted();
+    }
     let mobile_switcher = !layout.mobile_header.is_empty()
         && app.mode == Mode::Navigate
         && !app.mobile_switcher_suspended;

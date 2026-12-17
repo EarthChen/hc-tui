@@ -46,6 +46,18 @@ pub(crate) struct FilePreviewView<'a> {
     pub copied_badge: bool,
 }
 
+/// Image metadata and RGBA buffer passed from `app::file_preview` to the renderer.
+pub(crate) struct PreviewImageView<'a> {
+    pub format_label: &'a str,
+    pub orig_width: u32,
+    pub orig_height: u32,
+    pub width: u32,
+    pub height: u32,
+    pub file_bytes: usize,
+    pub rgba: &'a [u8],
+    pub use_kitty_graphics: bool,
+}
+
 pub(crate) enum FilePreviewViewStatus<'a> {
     Loading,
     Error(&'a str),
@@ -55,12 +67,14 @@ pub(crate) enum FilePreviewViewStatus<'a> {
         lines: &'a [String],
         truncated: bool,
     },
+    Image(PreviewImageView<'a>),
 }
 
 /// Rendered hit rectangles and scroll metrics returned to `App`.
 #[derive(Default)]
 pub(crate) struct FilePreviewRender {
     pub area: Rect,
+    pub body: Rect,
     pub cancel: Rect,
     pub scrollbar: Rect,
     pub metrics: Option<ScrollMetrics>,
@@ -173,11 +187,23 @@ pub(crate) fn render(
             palette,
             bg,
         ),
+        FilePreviewViewStatus::Image(ref img) => {
+            if !img.use_kitty_graphics {
+                body::render_halfblock_image(buf, body_rect, img, bg);
+            }
+            (
+                Rect::default(),
+                None,
+                0,
+                usize::from(body_rect.height.max(1)),
+            )
+        }
     };
 
     bars::render_footer(buf, inner, view, palette, bg);
     Some(FilePreviewRender {
         area: geom.outer,
+        body: body_rect,
         cancel: close,
         scrollbar,
         metrics,
@@ -288,6 +314,22 @@ fn render_sub_row(
     palette: &Palette,
     bg: ratatui::style::Color,
 ) -> Option<CursorState> {
+    if let FilePreviewViewStatus::Image(ref img) = view.status {
+        let size = crate::app::file_preview_image::format_byte_size(img.file_bytes);
+        let meta = format!(
+            "{} \u{00b7} {} \u{00d7} {} \u{00b7} {size}",
+            img.format_label, img.orig_width, img.orig_height
+        );
+        put_text(
+            buf,
+            x,
+            y,
+            width,
+            &meta,
+            Style::default().fg(palette.overlay1).bg(bg),
+        );
+        return None;
+    }
     if view.search_focused {
         put_text(
             buf,

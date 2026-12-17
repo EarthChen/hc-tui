@@ -7,8 +7,8 @@ mod path_ops;
 
 use path_ops::looks_like_file_path;
 pub(crate) use path_ops::{
-    ExternalOpener, display_path_with_home, expand_opener_argv, opener_supports_remote,
-    resolve_path, spawn_external_opener,
+    ExternalOpener, display_path_with_home, expand_opener_argv, is_image_path,
+    opener_supports_remote, resolve_path, spawn_external_opener,
 };
 
 use crate::hyperlinks::{safe_web_url, url_at_byte};
@@ -104,10 +104,11 @@ fn visible_location_at_byte(line: &str, byte_idx: usize) -> Option<ParsedLoc> {
         .map(|parsed| (parsed.line, parsed.end_line, parsed.column))
 }
 
-/// Parses an RFC 8089 `file://` URI (empty authority or `localhost` only).
-/// Rejects remote authorities (`file://otherhost/...`), control bytes, NULs,
-/// and invalid percent-encoding. Extracts `#Lstart[-Lend]` fragments and
-/// trailing `:line[:col]` / `:start-end` suffixes.
+/// Parses an RFC 8089 `file://` URI (empty authority or `localhost` only), or a
+/// single-slash `file:/abs/path` / `sandbox:/abs/path` URI. Rejects remote
+/// authorities (`file://otherhost/...`), control bytes, NULs, and invalid
+/// percent-encoding. Extracts `#Lstart[-Lend]` fragments and trailing
+/// `:line[:col]` / `:start-end` suffixes.
 pub(crate) fn parse_file_uri(raw: &str) -> Option<FileLink> {
     let trimmed = raw.trim();
     if trimmed.is_empty() || trimmed.len() > MAX_PATH_BYTES {
@@ -116,22 +117,29 @@ pub(crate) fn parse_file_uri(raw: &str) -> Option<FileLink> {
     if trimmed.chars().any(char::is_control) {
         return None;
     }
-    let after_scheme = strip_ascii_prefix(trimmed, "file://")?;
-    let (without_fragment, fragment) = match after_scheme.split_once('#') {
+    let (without_fragment, fragment) = match trimmed.split_once('#') {
         Some((before, frag)) => (before, Some(frag)),
-        None => (after_scheme, None),
+        None => (trimmed, None),
     };
-    let (authority_and_path, _query) = match without_fragment.split_once('?') {
+    let (without_query, _query) = match without_fragment.split_once('?') {
         Some((before, query)) => (before, Some(query)),
         None => (without_fragment, None),
     };
-    let path_raw = if let Some(rest) = authority_and_path.strip_prefix('/') {
-        format!("/{rest}")
-    } else if let Some((authority, rest)) = authority_and_path.split_once('/') {
-        if !authority.eq_ignore_ascii_case("localhost") {
+    let path_raw = if let Some(after_scheme) = strip_ascii_prefix(without_query, "file://") {
+        if let Some(rest) = after_scheme.strip_prefix('/') {
+            format!("/{rest}")
+        } else if let Some((authority, rest)) = after_scheme.split_once('/') {
+            if !authority.eq_ignore_ascii_case("localhost") {
+                return None;
+            }
+            format!("/{rest}")
+        } else {
             return None;
         }
-        format!("/{rest}")
+    } else if let Some(rest) = strip_ascii_prefix(without_query, "file:/")
+        .or_else(|| strip_ascii_prefix(without_query, "sandbox:/"))
+    {
+        format!("/{}", rest.trim_start_matches('/'))
     } else {
         return None;
     };
@@ -142,6 +150,11 @@ pub(crate) fn parse_file_uri(raw: &str) -> Option<FileLink> {
     {
         return None;
     }
+    // Recover `/abs/path` when an upstream tool resolved `sandbox:/abs/path` against cwd.
+    let decoded = match decoded.find("/sandbox:/") {
+        Some(idx) => decoded[idx + "/sandbox:".len()..].to_owned(),
+        None => decoded,
+    };
     let frag_loc = fragment.and_then(parse_fragment_location);
     let (path, (line, end_line, column)) = if let Some(loc) = frag_loc {
         (decoded, loc)
@@ -184,7 +197,10 @@ pub(crate) fn parse_plain_file_token(token: &str) -> Option<FileLink> {
     {
         return None;
     }
-    if token.contains("://") {
+    if token.contains("://")
+        || strip_ascii_prefix(token, "file:/").is_some()
+        || strip_ascii_prefix(token, "sandbox:/").is_some()
+    {
         return parse_file_uri(token);
     }
     let (without_frag, frag_loc) = match token.rsplit_once('#') {

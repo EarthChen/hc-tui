@@ -26,6 +26,8 @@ signal-hook = "0.3"
 time = { version = "=0.3.47", features = ["formatting"] }
 # Already locked via `png`; used for Kitty graphics `o=z` zlib uploads.
 flate2 = "1"
+# Pure-Rust decoders for image links in the Quick Preview modal.
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp"] }
 
 [target.'cfg(unix)'.dependencies]
 libc = { workspace = true }

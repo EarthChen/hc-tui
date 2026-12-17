@@ -160,6 +160,14 @@ impl App {
         }
         if self.shell.kitty_graphics {
             graphics.encode_into(&mut commands, &wanted, |want, visit| {
+                if want.pane == file_preview::PREVIEW_GRAPHICS_PANE {
+                    if let Some((info, bytes)) = self.preview_image_pixels(want.image.id)
+                        && info == want.image
+                    {
+                        visit(info, bytes);
+                    }
+                    return;
+                }
                 let Some(vt) = self.displayed_pane(&want.pane).and_then(|p| p.vt_ref()) else {
                     return;
                 };

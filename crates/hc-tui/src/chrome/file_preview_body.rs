@@ -3,14 +3,14 @@
 
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
-use ratatui::style::{Modifier, Style};
+use ratatui::style::{Color, Modifier, Style};
 use unicode_width::UnicodeWidthChar;
 
 use super::super::dialogs::contrast;
 use super::super::palette::Palette;
 use super::super::render::put_text;
 use super::super::scroll::{ScrollMetrics, scrollbar_thumb};
-use super::{FilePreviewView, SearchMatch};
+use super::{FilePreviewView, PreviewImageView, SearchMatch};
 
 /// Tab stop width used when expanding tabs inside the code preview.
 const TAB_WIDTH: usize = 4;
@@ -259,4 +259,76 @@ fn match_style_for_byte(
         }
     }
     base_style
+}
+
+/// Renders an RGBA image into terminal cells via 24-bit TrueColor half-blocks
+/// (`▀`) when host Kitty graphics are disabled, preserving aspect ratio.
+pub(super) fn render_halfblock_image(
+    buf: &mut Buffer,
+    body: Rect,
+    img: &PreviewImageView<'_>,
+    bg: Color,
+) {
+    if body.is_empty() || img.width == 0 || img.height == 0 {
+        return;
+    }
+    let avail_w = u32::from(body.width);
+    let avail_h = u32::from(body.height) * 2;
+    let scale = (avail_w as f64 / img.width as f64)
+        .min(avail_h as f64 / img.height as f64)
+        .min(1.0);
+    let draw_w = ((img.width as f64 * scale).round() as u32).clamp(1, avail_w);
+    let draw_h = ((img.height as f64 * scale).round() as u32).clamp(1, avail_h);
+    let cell_rows = draw_h.div_ceil(2).min(u32::from(body.height));
+    let ox = body.x + ((avail_w.saturating_sub(draw_w)) / 2) as u16;
+    let oy = body.y + ((u32::from(body.height).saturating_sub(cell_rows)) / 2) as u16;
+    let bg_rgb = color_to_rgb(bg);
+
+    for cy in 0..cell_rows {
+        let py_top = cy * 2;
+        let py_bot = py_top + 1;
+        for cx in 0..draw_w {
+            let sx = ((u64::from(cx) * u64::from(img.width)) / u64::from(draw_w)) as u32;
+            let sy_top = ((u64::from(py_top) * u64::from(img.height)) / u64::from(draw_h)) as u32;
+            let top = sample_rgb(img, sx, sy_top, bg_rgb);
+            let bot = if py_bot < draw_h {
+                let sy_bot =
+                    ((u64::from(py_bot) * u64::from(img.height)) / u64::from(draw_h)) as u32;
+                sample_rgb(img, sx, sy_bot, bg_rgb)
+            } else {
+                bg_rgb
+            };
+            buf[(ox + cx as u16, oy + cy as u16)]
+                .set_symbol("\u{2580}")
+                .set_style(
+                    Style::default()
+                        .fg(Color::Rgb(top.0, top.1, top.2))
+                        .bg(Color::Rgb(bot.0, bot.1, bot.2)),
+                );
+        }
+    }
+}
+
+fn sample_rgb(img: &PreviewImageView<'_>, x: u32, y: u32, bg: (u8, u8, u8)) -> (u8, u8, u8) {
+    let x = x.min(img.width.saturating_sub(1)) as usize;
+    let y = y.min(img.height.saturating_sub(1)) as usize;
+    let idx = (y * img.width as usize + x) * 4;
+    if idx + 3 >= img.rgba.len() {
+        return bg;
+    }
+    let a = u16::from(img.rgba[idx + 3]);
+    let inv = 255 - a;
+    let blend = |fg: u8, bg_c: u8| ((u16::from(fg) * a + u16::from(bg_c) * inv) / 255) as u8;
+    (
+        blend(img.rgba[idx], bg.0),
+        blend(img.rgba[idx + 1], bg.1),
+        blend(img.rgba[idx + 2], bg.2),
+    )
+}
+
+fn color_to_rgb(color: Color) -> (u8, u8, u8) {
+    match color {
+        Color::Rgb(r, g, b) => (r, g, b),
+        _ => (24, 24, 37),
+    }
 }

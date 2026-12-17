@@ -37,6 +37,47 @@ fn parse_file_uri_handles_fragments_colons_encoding_and_rejects_remote_hosts() {
     assert_eq!(parse_file_uri("file:///tmp/bad%zz.txt"), None);
     assert_eq!(parse_file_uri("file:///"), None);
     assert_eq!(parse_file_uri("javascript:alert(1)"), None);
+
+    // Single-slash `file:/` and Codex `sandbox:/` URIs resolve as absolute paths.
+    assert_eq!(
+        parse_file_uri("sandbox:/mnt/data/sample.jpg"),
+        Some(FileLink {
+            raw: "sandbox:/mnt/data/sample.jpg".into(),
+            path: "/mnt/data/sample.jpg".into(),
+            line: None,
+            end_line: None,
+            column: None,
+        })
+    );
+    assert_eq!(
+        parse_file_uri("file:///home/alice/repo/sandbox:/home/alice/repo/art.png"),
+        Some(FileLink {
+            raw: "file:///home/alice/repo/sandbox:/home/alice/repo/art.png".into(),
+            path: "/home/alice/repo/art.png".into(),
+            line: None,
+            end_line: None,
+            column: None,
+        })
+    );
+    assert_eq!(
+        parse_plain_file_token("sandbox:/home/alice/shot.png"),
+        Some(FileLink {
+            raw: "sandbox:/home/alice/shot.png".into(),
+            path: "/home/alice/shot.png".into(),
+            line: None,
+            end_line: None,
+            column: None,
+        })
+    );
+    assert_eq!(parse_plain_file_token("data:image/png;base64,AAA"), None);
+    assert_eq!(parse_plain_file_token("vscode:ext/foo.png"), None);
+    assert_eq!(
+        parse_plain_file_token("screenshot.png").map(|l| l.path),
+        Some("screenshot.png".into())
+    );
+    assert!(is_image_path("/tmp/photo.JPG"));
+    assert!(is_image_path("diagram.webp"));
+    assert!(!is_image_path("src/main.rs"));
 }
 
 #[test]

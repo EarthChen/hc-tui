@@ -17,7 +17,8 @@ use serde_json::json;
 use tokio::sync::mpsc;
 
 use super::file_preview_fallback::{build_loaded_preview, read_local_file, try_rpc_machine_exec};
-use crate::file_links::resolve_path;
+use super::file_preview_image::{LoadedImage, load_image};
+use crate::file_links::{is_image_path, resolve_path};
 use crate::selection::base64_decode;
 
 /// Maximum number of lines requested per preview window.
@@ -39,13 +40,21 @@ pub(super) struct ReadRequest {
 }
 
 #[derive(Debug, Clone)]
+pub(super) enum PreviewContent {
+    Text {
+        first_line: usize,
+        total_lines: usize,
+        lines: Vec<String>,
+        truncated: bool,
+    },
+    Image(LoadedImage),
+}
+
+#[derive(Debug, Clone)]
 pub(super) struct LoadedPreview {
     pub resolved_path: String,
     pub home: Option<String>,
-    pub first_line: usize,
-    pub total_lines: usize,
-    pub lines: Vec<String>,
-    pub truncated: bool,
+    pub content: PreviewContent,
 }
 
 #[derive(Debug, Clone)]
@@ -93,6 +102,7 @@ async fn execute_read(
     homes: &mut BTreeMap<Option<String>, Option<String>>,
     req: &ReadRequest,
 ) -> Result<LoadedPreview, ReadError> {
+    let image_mode = is_image_path(&req.raw_path);
     if let Some(opener) = open {
         if client.as_ref().is_none_or(Client::is_closed) {
             homes.clear();
@@ -107,6 +117,9 @@ async fn execute_read(
                 homes.get(&req.machine).cloned().flatten()
             };
             let resolved = resolve_path(&req.raw_path, req.cwd.as_deref(), home.as_deref());
+            if image_mode {
+                return load_image(Some(conn), req, resolved, home).await;
+            }
             match try_rpc_file_read(conn, req, &resolved, &home).await {
                 RpcOutcome::Done(res) => return res,
                 RpcOutcome::Fallback => {}
@@ -134,6 +147,9 @@ async fn execute_read(
     }
     let home = req.local_home.clone();
     let resolved = resolve_path(&req.raw_path, req.cwd.as_deref(), home.as_deref());
+    if image_mode {
+        return load_image(None, req, resolved, home).await;
+    }
     if !req.local_fallback {
         return Err(ReadError {
             resolved_path: resolved,

@@ -131,11 +131,17 @@ If there is no link under the cursor, the click keeps its normal pane behavior.
 
 ### File preview (hc-tui only)
 
-The preview modal fetches the file asynchronously from the clicked pane's machine through the
+The preview modal fetches text files asynchronously from the clicked pane's machine through the
 core's `file.read` RPC (falling back to bounded `machine.exec`, or a local read only when
 connected to a local core's own machine), so remote machines and `--remote` sessions preview the
 remote file without copying it to the client host. Target lines and ranges (`:start-end`,
 `#Lstart-Lend`) auto-scroll into view and highlight in the gutter and body.
+
+Raster image links (`.png`, `.jpg`, `.jpeg`, `.gif`, `.webp`, `.bmp`) also open in the preview
+modal (read locally on a local core or streamed up to 7 MiB via `machine.exec` on remote
+machines), showing image format, dimensions, and size. When `[terminal] kitty_graphics = true`,
+images render at full resolution via Kitty graphics centered inside the modal; otherwise they
+render with a 24-bit TrueColor Unicode half-block fallback.
 
 | Keys | Action |
 |---|---|

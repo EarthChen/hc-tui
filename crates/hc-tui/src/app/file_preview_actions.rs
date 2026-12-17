@@ -282,4 +282,95 @@ impl App {
             false
         }
     }
+
+    /// Returns the centered Kitty graphics placement for an open image preview
+    /// modal when `terminal.kitty_graphics` is enabled.
+    pub(super) fn preview_graphics_wanted(&self) -> Vec<crate::kitty_graphics::Wanted> {
+        if !self.shell.kitty_graphics {
+            return Vec::new();
+        }
+        let Some(modal) = self.file_preview.as_ref() else {
+            return Vec::new();
+        };
+        let FilePreviewStatus::Image(img) = &modal.status else {
+            return Vec::new();
+        };
+        let body = self.file_preview_hits.body;
+        if body.is_empty() || img.width == 0 || img.height == 0 {
+            return Vec::new();
+        }
+        let (cell_w, cell_h) = self
+            .host_facts
+            .cell_px
+            .filter(|&(w, h)| w > 0 && h > 0)
+            .unwrap_or((8, 16));
+        let avail_px_w = u64::from(body.width) * u64::from(cell_w);
+        let avail_px_h = u64::from(body.height) * u64::from(cell_h);
+        let scale = (avail_px_w as f64 / f64::from(img.width))
+            .min(avail_px_h as f64 / f64::from(img.height))
+            .min(1.0);
+        let disp_px_w = ((f64::from(img.width) * scale).round() as u32).max(1);
+        let disp_px_h = ((f64::from(img.height) * scale).round() as u32).max(1);
+        let cols = ((f64::from(disp_px_w) / f64::from(cell_w)).round() as u32)
+            .clamp(1, u32::from(body.width));
+        let rows = ((f64::from(disp_px_h) / f64::from(cell_h)).round() as u32)
+            .clamp(1, u32::from(body.height));
+        let col = (u32::from(body.width).saturating_sub(cols) / 2) as i32;
+        let row = (u32::from(body.height).saturating_sub(rows) / 2) as i32;
+        let image_id = (modal.seq as u32).max(1);
+        vec![crate::kitty_graphics::Wanted {
+            pane: super::file_preview::PREVIEW_GRAPHICS_PANE.to_owned(),
+            area: body,
+            cell: (cell_w, cell_h),
+            image: hc_vt::KittyImageInfo {
+                id: image_id,
+                width: img.width,
+                height: img.height,
+                format: hc_vt::KittyFormat::Rgba,
+                generation: modal.seq,
+            },
+            placement: hc_vt::KittyPlacement {
+                image_id,
+                placement_id: 1,
+                z: 0,
+                col,
+                row,
+                cols,
+                rows,
+                pixel_width: cols.saturating_mul(cell_w),
+                pixel_height: rows.saturating_mul(cell_h),
+                source_x: 0,
+                source_y: 0,
+                source_width: img.width,
+                source_height: img.height,
+                x_offset: 0,
+                y_offset: 0,
+            },
+            duplicate: 0,
+        }]
+    }
+
+    /// Borrows the RGBA pixel bytes of the open preview image for `HostGraphics`.
+    pub(super) fn preview_image_pixels(
+        &self,
+        image_id: u32,
+    ) -> Option<(hc_vt::KittyImageInfo, &[u8])> {
+        let modal = self.file_preview.as_ref()?;
+        if (modal.seq as u32).max(1) != image_id {
+            return None;
+        }
+        let FilePreviewStatus::Image(img) = &modal.status else {
+            return None;
+        };
+        Some((
+            hc_vt::KittyImageInfo {
+                id: image_id,
+                width: img.width,
+                height: img.height,
+                format: hc_vt::KittyFormat::Rgba,
+                generation: modal.seq,
+            },
+            img.rgba.as_slice(),
+        ))
+    }
 }

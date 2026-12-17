@@ -8,6 +8,22 @@ use std::sync::Arc;
 /// Receives the already-substituted `argv` (program + args, no shell).
 pub(crate) type ExternalOpener = Arc<dyn Fn(&[String]) -> Result<(), String> + Send + Sync>;
 
+/// True when `path` carries a raster image file extension supported by the
+/// built-in image preview decoder.
+pub(crate) fn is_image_path(path: &str) -> bool {
+    let name = path.rsplit('/').next().unwrap_or(path);
+    let Some((stem, ext)) = name.rsplit_once('.') else {
+        return false;
+    };
+    if stem.is_empty() {
+        return false;
+    }
+    const IMAGE_EXTS: &[&str] = &["png", "jpg", "jpeg", "gif", "webp", "bmp"];
+    IMAGE_EXTS
+        .iter()
+        .any(|known| ext.eq_ignore_ascii_case(known))
+}
+
 /// Resolves a parsed path against an optional `cwd` and target `home`, then
 /// lexically normalizes `.` and `..` segments without touching the filesystem.
 pub(crate) fn resolve_path(raw_path: &str, cwd: Option<&str>, home: Option<&str>) -> String {
@@ -188,6 +204,16 @@ pub(super) fn looks_like_file_path(path: &str, has_loc: bool) -> bool {
     }
     if path.contains('/') {
         let segments: Vec<&str> = path.split('/').filter(|s| !s.is_empty()).collect();
+        // Reject non-file URI schemes such as `mailto:a/b`, `data:image/png,...`,
+        // or `s3:bucket/key` so they are never joined onto `cwd`.
+        if let Some(first) = segments.first()
+            && first.contains(':')
+            && !(first.len() == 2
+                && first.as_bytes()[0].is_ascii_alphabetic()
+                && first.ends_with(':'))
+        {
+            return false;
+        }
         if segments.len() < 2
             || segments
                 .iter()
@@ -248,8 +274,8 @@ fn has_known_bare_extension(name: &str) -> bool {
         "rs", "py", "md", "txt", "toml", "json", "jsonl", "yaml", "yml", "sh", "bash", "zsh",
         "fish", "js", "mjs", "cjs", "ts", "tsx", "jsx", "go", "c", "h", "cc", "cpp", "hpp", "java",
         "kt", "swift", "rb", "php", "lua", "zig", "nix", "sql", "css", "scss", "html", "xml",
-        "svg", "ini", "cfg", "conf", "env", "lock", "log", "csv", "diff", "patch", "proto",
-        "graphql", "vue", "svelte",
+        "svg", "png", "jpg", "jpeg", "gif", "webp", "bmp", "ini", "cfg", "conf", "env", "lock",
+        "log", "csv", "diff", "patch", "proto", "graphql", "vue", "svelte",
     ];
     EXTS.iter().any(|known| ext.eq_ignore_ascii_case(known))
 }

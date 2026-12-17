@@ -19,8 +19,13 @@ pub(super) fn render_footer(
     bg: ratatui::style::Color,
 ) {
     let y = inner.bottom() - 1;
+    let is_image = matches!(view.status, FilePreviewViewStatus::Image(_));
     let hints = if view.search_focused {
         "enter confirm \u{00b7} \u{2191}\u{2193} scroll \u{00b7} esc clear"
+    } else if is_image && view.has_external_opener {
+        "c copy path \u{00b7} o open \u{00b7} esc close"
+    } else if is_image {
+        "c copy path \u{00b7} esc close"
     } else if view.has_external_opener {
         "j/k scroll \u{00b7} h/l pan \u{00b7} / search \u{00b7} e edit \u{00b7} c copy \u{00b7} o open \u{00b7} esc close"
     } else {

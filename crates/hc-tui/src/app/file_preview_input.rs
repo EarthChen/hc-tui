@@ -19,6 +19,20 @@ impl App {
             return;
         };
         modal.copied_badge = false;
+        if matches!(
+            modal.status,
+            super::file_preview::FilePreviewStatus::Image(_)
+        ) {
+            match code {
+                KeyCode::Esc => self.file_preview = None,
+                KeyCode::Char('q') if modifiers.is_empty() => self.file_preview = None,
+                KeyCode::Char('c') if modifiers.is_empty() => self.copy_preview_path(),
+                KeyCode::Char('o') if modifiers.is_empty() => self.open_preview_external(),
+                _ => {}
+            }
+            self.sched.mark_dirty(Instant::now());
+            return;
+        }
         if modal.search_focused {
             if let Some(changed) = modal.query.handle_key(key) {
                 if changed {
