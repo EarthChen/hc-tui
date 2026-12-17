@@ -6,6 +6,7 @@ use ratatui::buffer::Buffer;
 use ratatui::layout::{Position, Rect};
 use ratatui::style::{Color, Modifier, Style};
 
+use super::ClientShellConfig;
 use super::palette::Palette;
 use super::wide::{blank_wide_edges, clear_overlay};
 use crate::config::PopupBackdrop;
@@ -119,10 +120,9 @@ fn cover_shadow(
     occlusion: &mut crate::kitty_graphics::Occlusion,
     outer: Rect,
     clip: Rect,
-    palette: &Palette,
-    shadow: bool,
+    shell: &ClientShellConfig,
 ) {
-    if draws_shadow(palette, shadow) {
+    if draws_shadow(&shell.palette, shell.popup_shadow) {
         for rect in shadow_rects(outer, clip) {
             occlusion.cover(rect);
         }
@@ -134,31 +134,30 @@ pub(crate) fn cover_popup(
     occlusion: &mut crate::kitty_graphics::Occlusion,
     outer: Rect,
     clip: Rect,
-    palette: &Palette,
-    shadow: bool,
+    shell: &ClientShellConfig,
 ) {
     let outer = outer.intersection(clip);
     if outer.is_empty() {
         return;
     }
     occlusion.cover(outer);
-    cover_shadow(occlusion, outer, clip, palette, shadow);
+    cover_shadow(occlusion, outer, clip, shell);
 }
 
-/// Covers a popup and its shadow, then starts its content scope so
-/// placements inside the popup ignore regions painted before it.
+/// Covers a popup and its shadow, then starts its content scope so a
+/// placement drawn by the popup itself — the file preview's image is the
+/// only one — ignores the regions painted before it.
 pub(crate) fn cover_popup_start(
     occlusion: &mut crate::kitty_graphics::Occlusion,
     outer: Rect,
     clip: Rect,
-    palette: &Palette,
-    shadow: bool,
+    shell: &ClientShellConfig,
 ) {
     let outer = outer.intersection(clip);
     if outer.is_empty() {
         return;
     }
-    cover_shadow(occlusion, outer, clip, palette, shadow);
+    cover_shadow(occlusion, outer, clip, shell);
     occlusion.start_popup(outer);
 }
 

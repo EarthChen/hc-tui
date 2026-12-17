@@ -773,13 +773,7 @@ impl App {
         if let Some(g) = self.peek_geometry() {
             dim_backdrop(buf, &self.shell.palette, backdrop, None);
             dimmed_full = true;
-            crate::chrome::popup_frame::cover_popup(
-                occlusion,
-                g.outer,
-                buf.area,
-                &self.shell.palette,
-                shadow,
-            );
+            crate::chrome::popup_frame::cover_popup(occlusion, g.outer, buf.area, &self.shell);
             let title = self
                 .peek
                 .as_ref()
@@ -858,12 +852,13 @@ impl App {
                 dim_backdrop(buf, &self.shell.palette, backdrop, None);
             }
         }
-        crate::chrome::popup_frame::cover_popup_start(
+        // Popup terminals never draw images, so the frame is a plain
+        // cover — no content scope (`cover_popup_start`) applies.
+        crate::chrome::popup_frame::cover_popup(
             occlusion,
             geometry.outer,
             geometry_area,
-            &self.shell.palette,
-            shadow,
+            &self.shell,
         );
         let border_fg = self.float_border_color(persistent);
         let frame_geom = PopupGeometry {

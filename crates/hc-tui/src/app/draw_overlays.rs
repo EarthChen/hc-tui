@@ -6,6 +6,7 @@
 //! marking pass knows whether the cached pane interiors may be skipped.
 
 use super::*;
+use crate::chrome::popup_frame::{cover_popup, cover_popup_start};
 
 /// Draws every overlay over the pane surfaces, resolves `want_cursor`
 /// and returns the mode bar rect and the any-overlay-painted flag.
@@ -145,13 +146,7 @@ pub(super) fn render_overlays_and_cursor(
     } else {
         crate::chrome::help::HelpRender::default()
     };
-    crate::chrome::popup_frame::cover_popup(
-        occlusion,
-        app.help_hits.area,
-        buf.area,
-        &app.shell.palette,
-        app.shell.popup_shadow,
-    );
+    cover_popup(occlusion, app.help_hits.area, buf.area, &app.shell);
     let mut config_covered = Vec::new();
     if let Some(diagnostic) = app.shell.startup_config_diagnostic.as_deref() {
         overlay_painted = true;
@@ -307,13 +302,7 @@ pub(super) fn render_overlays_and_cursor(
     } else {
         crate::chrome::navigator_render::NavigatorRender::default()
     };
-    crate::chrome::popup_frame::cover_popup(
-        occlusion,
-        app.navigator_hits.area,
-        buf.area,
-        &app.shell.palette,
-        app.shell.popup_shadow,
-    );
+    cover_popup(occlusion, app.navigator_hits.area, buf.area, &app.shell);
     if let Some(cursor) = app.navigator_hits.cursor.as_ref() {
         app.want_cursor = CursorWish {
             pos: cursor.visible.then_some((cursor.x, cursor.y)),
@@ -344,13 +333,7 @@ pub(super) fn render_overlays_and_cursor(
     } else {
         crate::chrome::settings_render::SettingsRender::default()
     };
-    crate::chrome::popup_frame::cover_popup(
-        occlusion,
-        app.settings_hits.popup,
-        buf.area,
-        &app.shell.palette,
-        app.shell.popup_shadow,
-    );
+    cover_popup(occlusion, app.settings_hits.popup, buf.area, &app.shell);
     // The worktree overlays dim their background like the other modals.
     app.worktree_hits = if let Some(worktree) = app.worktree.as_ref() {
         overlay_painted = true;
@@ -373,13 +356,7 @@ pub(super) fn render_overlays_and_cursor(
     } else {
         crate::chrome::worktree_render::WorktreeRender::default()
     };
-    crate::chrome::popup_frame::cover_popup(
-        occlusion,
-        app.worktree_hits.area,
-        buf.area,
-        &app.shell.palette,
-        app.shell.popup_shadow,
-    );
+    cover_popup(occlusion, app.worktree_hits.area, buf.area, &app.shell);
     if let Some(cursor) = app.worktree_hits.cursor.as_ref() {
         app.want_cursor = CursorWish {
             pos: cursor.visible.then_some((cursor.x, cursor.y)),
@@ -417,25 +394,13 @@ pub(super) fn render_overlays_and_cursor(
             modal.render = rendered;
         }
         if let Some(area) = app.update_modal.as_ref().map(|modal| modal.render.area) {
-            crate::chrome::popup_frame::cover_popup(
-                occlusion,
-                area,
-                buf.area,
-                &app.shell.palette,
-                app.shell.popup_shadow,
-            );
+            cover_popup(occlusion, area, buf.area, &app.shell);
         }
     }
     // Quick Preview modal for clicked file links (hc-tui only).
     if app.render_file_preview(buf) {
         overlay_painted = true;
-        crate::chrome::popup_frame::cover_popup_start(
-            occlusion,
-            app.file_preview_hits.area,
-            buf.area,
-            &app.shell.palette,
-            app.shell.popup_shadow,
-        );
+        cover_popup_start(occlusion, app.file_preview_hits.area, buf.area, &app.shell);
         let rect = crate::app::notices::render(app, buf, area, card_offset);
         occlusion.cover(rect);
     }
@@ -444,25 +409,13 @@ pub(super) fn render_overlays_and_cursor(
     let machines_area = app.render_machines(buf);
     if !machines_area.is_empty() {
         overlay_painted = true;
-        crate::chrome::popup_frame::cover_popup(
-            occlusion,
-            machines_area,
-            buf.area,
-            &app.shell.palette,
-            app.shell.popup_shadow,
-        );
+        cover_popup(occlusion, machines_area, buf.area, &app.shell);
         let rect = crate::app::notices::render(app, buf, area, card_offset);
         occlusion.cover(rect);
     }
     overlay_painted |= app.dialog.is_some();
     app.render_dialog(buf);
-    crate::chrome::popup_frame::cover_popup(
-        occlusion,
-        app.dialog_hits.area,
-        buf.area,
-        &app.shell.palette,
-        app.shell.popup_shadow,
-    );
+    cover_popup(occlusion, app.dialog_hits.area, buf.area, &app.shell);
     // The global command menu hangs above the sidebar footer's `menu`
     // launcher; the reference suppresses the host cursor while it is open.
     let global_menu = app.global_menu.as_ref().map(|menu| menu.highlighted);
@@ -484,13 +437,7 @@ pub(super) fn render_overlays_and_cursor(
             app.shell.popup_shadow,
         ) {
             app.hit_map.global_menu_rows = rendered.rows;
-            crate::chrome::popup_frame::cover_popup(
-                occlusion,
-                rendered.area,
-                buf.area,
-                &app.shell.palette,
-                app.shell.popup_shadow,
-            );
+            cover_popup(occlusion, rendered.area, buf.area, &app.shell);
         }
         app.want_cursor.pos = None;
         app.want_cursor.anchor = None;
@@ -514,13 +461,7 @@ pub(super) fn render_overlays_and_cursor(
             app.shell.popup_shadow,
         ) {
             app.hit_map.context_menu_rows = rendered.rows;
-            crate::chrome::popup_frame::cover_popup(
-                occlusion,
-                rendered.area,
-                buf.area,
-                &app.shell.palette,
-                app.shell.popup_shadow,
-            );
+            cover_popup(occlusion, rendered.area, buf.area, &app.shell);
         }
         app.want_cursor.pos = None;
         app.want_cursor.anchor = None;
