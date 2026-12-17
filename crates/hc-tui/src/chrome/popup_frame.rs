@@ -114,6 +114,21 @@ pub(crate) fn shadow_rects(outer: Rect, clip: Rect) -> [Rect; 2] {
     ]
 }
 
+/// Covers the drop shadow of a popup whose frame is `outer`.
+fn cover_shadow(
+    occlusion: &mut crate::kitty_graphics::Occlusion,
+    outer: Rect,
+    clip: Rect,
+    palette: &Palette,
+    shadow: bool,
+) {
+    if draws_shadow(palette, shadow) {
+        for rect in shadow_rects(outer, clip) {
+            occlusion.cover(rect);
+        }
+    }
+}
+
 /// Covers a popup and its drop shadow in `occlusion`.
 pub(crate) fn cover_popup(
     occlusion: &mut crate::kitty_graphics::Occlusion,
@@ -127,11 +142,7 @@ pub(crate) fn cover_popup(
         return;
     }
     occlusion.cover(outer);
-    if draws_shadow(palette, shadow) {
-        for rect in shadow_rects(outer, clip) {
-            occlusion.cover(rect);
-        }
-    }
+    cover_shadow(occlusion, outer, clip, palette, shadow);
 }
 
 /// Covers a popup and its shadow, then starts its content scope so
@@ -147,11 +158,7 @@ pub(crate) fn cover_popup_start(
     if outer.is_empty() {
         return;
     }
-    if draws_shadow(palette, shadow) {
-        for rect in shadow_rects(outer, clip) {
-            occlusion.cover(rect);
-        }
-    }
+    cover_shadow(occlusion, outer, clip, palette, shadow);
     occlusion.start_popup(outer);
 }
 

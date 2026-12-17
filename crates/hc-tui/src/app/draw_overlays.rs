@@ -193,9 +193,7 @@ pub(super) fn render_overlays_and_cursor(
         },
     );
     overlay_painted |= !banner_covered.is_empty();
-    if !banner_covered.is_empty() {
-        occlusion.cover(banner_covered);
-    }
+    occlusion.cover(banner_covered);
     // `composition.rs::restore_mode_bar`: the bar row is repainted over
     // the toast — save its cells, draw notices, then put them back.
     let mode_bar_cells: Vec<ratatui::buffer::Cell> = mode_bar

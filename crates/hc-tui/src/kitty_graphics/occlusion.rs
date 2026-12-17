@@ -59,9 +59,8 @@ impl Occlusion {
                 return placements
                     .iter()
                     .map(|placement| {
-                        let whole = vec![GridPiece::whole(placement)];
-                        if self.visible_pieces(placement, 1).as_ref() == Some(&whole) {
-                            whole
+                        if self.uncropped(placement) {
+                            vec![GridPiece::whole(placement)]
                         } else {
                             Vec::new()
                         }
@@ -72,6 +71,13 @@ impl Occlusion {
             pieces.push(found);
         }
         pieces
+    }
+
+    /// True when cropping leaves the placement whole: no overlay touched
+    /// it. One piece within a 1-piece limit means exactly the whole grid.
+    fn uncropped(&self, placement: &PlacementCells) -> bool {
+        let whole = vec![GridPiece::whole(placement)];
+        self.visible_pieces(placement, 1).as_ref() == Some(&whole)
     }
 
     /// Splits a placement's cell grid into the rectangles no overlay
