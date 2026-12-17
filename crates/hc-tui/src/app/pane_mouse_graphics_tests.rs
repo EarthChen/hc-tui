@@ -12,7 +12,7 @@ use super::shift_bypass::routing_app_with;
 use super::*;
 
 /// 2x2 RGBA pixels, base64 computed outside the code under test.
-const PIXELS_B64: &str = "/wAA/wD/AP8AAP///////w==";
+pub(super) const PIXELS_B64: &str = "/wAA/wD/AP8AAP///////w==";
 
 /// A test backend that keeps the graphics commands of each frame and owes
 /// the host a clear like the real backend does.

@@ -2,14 +2,11 @@
 //! frame and its drop shadow instead of hiding whole or painting through;
 //! closing the popup restores it without a new upload.
 
-use super::graphics::{apc, frame, term as graphics_term};
+use super::graphics::{PIXELS_B64, apc, frame, term as graphics_term};
 use super::shift_bypass::routing_app_with;
 use super::*;
 use crate::app::{pane, popup};
 use crate::chrome::ClientShellConfig;
-
-/// 2x2 RGBA pixels, base64 computed outside the code under test.
-const PIXELS_B64: &str = "/wAA/wD/AP8AAP///////w==";
 
 /// A VT whose program drew a 70x20 cell image in the top-left corner: it
 /// fills most of the pane, so a centered half-size popup and its drop
