@@ -93,6 +93,68 @@ pub(crate) fn draw_bottom_shadow(
     }
 }
 
+/// Whether the drop shadow paints for `palette` and `enabled`.
+pub(crate) fn draws_shadow(palette: &Palette, enabled: bool) -> bool {
+    enabled && !palette.elevation().is_terminal_16
+}
+
+/// The two drop-shadow strips outside `outer`, clipped to `clip`: one column
+/// right of the frame and one row below it, offset by `(1, 1)`.
+pub(crate) fn shadow_rects(outer: Rect, clip: Rect) -> [Rect; 2] {
+    let right_strip = Rect::new(
+        outer.right(),
+        outer.y.saturating_add(1),
+        1,
+        outer.height.saturating_sub(1),
+    );
+    let bottom_strip = Rect::new(outer.x.saturating_add(1), outer.bottom(), outer.width, 1);
+    [
+        right_strip.intersection(clip),
+        bottom_strip.intersection(clip),
+    ]
+}
+
+/// Covers a popup and its drop shadow in `occlusion`.
+pub(crate) fn cover_popup(
+    occlusion: &mut crate::kitty_graphics::Occlusion,
+    outer: Rect,
+    clip: Rect,
+    palette: &Palette,
+    shadow: bool,
+) {
+    let outer = outer.intersection(clip);
+    if outer.is_empty() {
+        return;
+    }
+    occlusion.cover(outer);
+    if draws_shadow(palette, shadow) {
+        for rect in shadow_rects(outer, clip) {
+            occlusion.cover(rect);
+        }
+    }
+}
+
+/// Covers a popup and its shadow, then starts its content scope so
+/// placements inside the popup ignore regions painted before it.
+pub(crate) fn cover_popup_start(
+    occlusion: &mut crate::kitty_graphics::Occlusion,
+    outer: Rect,
+    clip: Rect,
+    palette: &Palette,
+    shadow: bool,
+) {
+    let outer = outer.intersection(clip);
+    if outer.is_empty() {
+        return;
+    }
+    if draws_shadow(palette, shadow) {
+        for rect in shadow_rects(outer, clip) {
+            occlusion.cover(rect);
+        }
+    }
+    occlusion.start_popup(outer);
+}
+
 /// Draw the classic 1-cell drop shadow one column right (`outer.right()`) and
 /// one row below (`outer.bottom()`), offset by `(1, 1)` with no corner double-dim.
 pub(crate) fn draw_drop_shadow(
@@ -102,21 +164,11 @@ pub(crate) fn draw_drop_shadow(
     palette: &Palette,
     enabled: bool,
 ) {
-    if !enabled || outer.is_empty() {
+    if !draws_shadow(palette, enabled) || outer.is_empty() {
         return;
     }
     let elev = palette.elevation();
-    if elev.is_terminal_16 {
-        return;
-    }
-    let right_strip = Rect::new(
-        outer.right(),
-        outer.y.saturating_add(1),
-        1,
-        outer.height.saturating_sub(1),
-    )
-    .intersection(clip)
-    .intersection(buf.area);
+    let [right_strip, bottom_strip] = shadow_rects(outer, clip.intersection(buf.area));
     if !right_strip.is_empty() {
         blank_wide_edges(buf, right_strip, true);
         for y in right_strip.top()..right_strip.bottom() {
@@ -126,7 +178,6 @@ pub(crate) fn draw_drop_shadow(
         }
     }
 
-    let bottom_strip = Rect::new(outer.x.saturating_add(1), outer.bottom(), outer.width, 1);
     draw_bottom_shadow(buf, bottom_strip, clip, palette, enabled);
 }
 

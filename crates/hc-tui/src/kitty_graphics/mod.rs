@@ -7,13 +7,14 @@
 //! uploads with zlib (`o=z`).
 //!
 //! The host terminal draws the pixels. Placements are clipped to their
-//! pane but not to popups or floating panes above it.
+//! pane and cropped around every overlay composited above it.
 
 mod clip;
 mod encode;
 #[cfg(test)]
 mod encode_tests;
 mod host;
+mod occlusion;
 mod sha256;
 #[cfg(test)]
 mod tests;
@@ -22,6 +23,7 @@ use hc_vt::{KittyImageInfo, KittyPlacement};
 use ratatui::layout::Rect;
 
 pub(crate) use host::HostGraphics;
+pub(crate) use occlusion::Occlusion;
 
 /// One placement a pane wants shown this frame.
 #[derive(Debug, Clone)]
@@ -38,6 +40,9 @@ pub(crate) struct Wanted {
     /// ones through one id space, so two placements of an image can share
     /// an id. This numbers the placements that share one, from 0.
     pub duplicate: u32,
+    /// True for a placement drawn by an overlay itself (the file preview
+    /// image), which earlier occlusion regions do not cover.
+    pub overlay_content: bool,
 }
 
 /// `bytes` without the kitty graphics answers (`ESC _ G … ESC \`) in it.
@@ -82,6 +87,7 @@ pub(crate) fn collect(out: &mut Vec<Wanted>, pane: &str, area: Rect, vt: &hc_vt:
             image,
             placement,
             duplicate,
+            overlay_content: false,
         });
     }
 }

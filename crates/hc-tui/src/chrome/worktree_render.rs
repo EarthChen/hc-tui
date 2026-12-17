@@ -17,6 +17,8 @@ use ratatui::style::{Modifier, Style};
 
 #[derive(Default)]
 pub(crate) struct WorktreeRender {
+    /// The painted outer popup rectangle, including the gutter.
+    pub area: Rect,
     pub primary: Rect,
     pub cancel: Rect,
     /// The open overlay's filter row — a click focuses the search.
@@ -129,6 +131,7 @@ fn render_create(
             .add_modifier(Modifier::BOLD),
     );
     Some(WorktreeRender {
+        area: geom.outer,
         primary: *primary,
         cancel: *cancel,
         cursor: cursor.filter(|_| !create.creating),
@@ -311,6 +314,7 @@ fn render_open(
             .add_modifier(Modifier::BOLD),
     );
     Some(WorktreeRender {
+        area: geom.outer,
         primary: *primary,
         cancel: *cancel,
         search,

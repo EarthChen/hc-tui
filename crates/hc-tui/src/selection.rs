@@ -197,7 +197,6 @@ impl<P> Selection<P> {
         self.ordered()
     }
 
-    #[cfg(test)]
     pub(crate) fn visible_rects(&self, inner: Rect, metrics: Option<ScrollMetrics>) -> [Rect; 3] {
         let mut rects = [Rect::default(); 3];
         if !self.is_visible() || inner.is_empty() {

@@ -362,6 +362,7 @@ impl App {
                 y_offset: 0,
             },
             duplicate: 0,
+            overlay_content: true,
         }]
     }
 

@@ -7,6 +7,7 @@ use std::collections::{BTreeMap, HashMap, VecDeque};
 use hc_vt::{KittyFormat, KittyImageInfo};
 
 use super::clip::{Clipped, clip};
+use super::occlusion::{Occlusion, PlacementCells};
 use super::{Wanted, encode, sha256};
 
 /// Host image ids start here, clear of ids other programs on the host
@@ -22,7 +23,7 @@ pub(super) const MAX_OFFSCREEN_BYTES: usize = 64 * 1024 * 1024;
 pub(super) const MAX_SOURCE_ALIASES: usize = 64;
 
 type ImageKey = (String, u32);
-type PlacementKey = (String, u32, u32, u32);
+type PlacementKey = (String, u32, u32, u32, u32);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 struct ContentKey {
@@ -91,8 +92,13 @@ impl HostGraphics {
     /// borrows raw pixels only when a source is new or its `KittyImageInfo`
     /// changed; if `load` does not invoke the visitor, the placement waits
     /// for the next frame.
-    pub(crate) fn encode_into<L>(&mut self, out: &mut Vec<u8>, frame: &[Wanted], mut load: L)
-    where
+    pub(crate) fn encode_into<L>(
+        &mut self,
+        out: &mut Vec<u8>,
+        frame: &[Wanted],
+        occlusion: &Occlusion,
+        mut load: L,
+    ) where
         L: FnMut(&Wanted, &mut dyn FnMut(KittyImageInfo, &[u8])),
     {
         self.frame_tick = self.frame_tick.wrapping_add(1);
@@ -100,6 +106,17 @@ impl HostGraphics {
             .iter()
             .filter_map(|wanted| clip(wanted).map(|clipped| (wanted, clipped)))
             .collect();
+        let cells: Vec<PlacementCells> = visible
+            .iter()
+            .map(|(wanted, clipped)| PlacementCells {
+                x: clipped.x,
+                y: clipped.y,
+                cols: clipped.cols,
+                rows: clipped.rows,
+                overlay_content: wanted.overlay_content,
+            })
+            .collect();
+        let pieces = occlusion.frame_pieces(&cells);
 
         // Phase 2: resolve every distinct wanted source to a host asset.
         let mut resolved: BTreeMap<ImageKey, u32> = BTreeMap::new();
@@ -114,16 +131,25 @@ impl HostGraphics {
             }
         }
 
-        // Phase 3: build next frame's desired placements.
+        // Phase 3: build next frame's desired placements, one per visible
+        // piece after occlusion.
         let mut wanted_placements = Vec::with_capacity(visible.len());
         let mut wanted_keys: HashMap<PlacementKey, u32> = HashMap::with_capacity(visible.len());
-        for (wanted, clipped) in &visible {
+        for ((wanted, clipped), pieces) in visible.iter().zip(pieces) {
             let Some(&host_id) = resolved.get(&image_key(wanted)) else {
                 continue;
             };
-            let key = placement_key(wanted);
-            wanted_keys.insert(key.clone(), host_id);
-            wanted_placements.push((key, host_id, *clipped, wanted.placement.z));
+            for (index, grid_piece) in pieces.into_iter().enumerate() {
+                let cropped = super::clip::piece(
+                    *clipped,
+                    grid_piece,
+                    wanted.cell,
+                    (wanted.image.width, wanted.image.height),
+                );
+                let key = placement_key(wanted, index as u32);
+                wanted_keys.insert(key.clone(), host_id);
+                wanted_placements.push((key, host_id, cropped, wanted.placement.z));
+            }
         }
 
         // Phase 4: delete vanished or rebound placements using their previous host id.
@@ -161,15 +187,28 @@ impl HostGraphics {
         self.prune_source_aliases();
     }
 
-    /// Test convenience wrapper around [`Self::encode_into`].
+    /// Test convenience wrapper around [`Self::encode_into`] with no
+    /// occlusion.
     #[cfg(test)]
     pub(crate) fn encode(
         &mut self,
         frame: &[Wanted],
         load: &mut dyn FnMut(&Wanted) -> Option<hc_vt::KittyImage>,
     ) -> Vec<u8> {
+        self.encode_with_occlusion(frame, &Occlusion::default(), load)
+    }
+
+    /// Test wrapper around [`Self::encode_into`] with overlays covering
+    /// the frame.
+    #[cfg(test)]
+    pub(crate) fn encode_with_occlusion(
+        &mut self,
+        frame: &[Wanted],
+        occlusion: &Occlusion,
+        load: &mut dyn FnMut(&Wanted) -> Option<hc_vt::KittyImage>,
+    ) -> Vec<u8> {
         let mut out = Vec::new();
-        self.encode_into(&mut out, frame, |wanted, visit| {
+        self.encode_into(&mut out, frame, occlusion, |wanted, visit| {
             if let Some(image) = load(wanted) {
                 visit(image.info, &image.data);
             }
@@ -431,11 +470,12 @@ fn image_key(wanted: &Wanted) -> ImageKey {
     (wanted.pane.clone(), wanted.image.id)
 }
 
-fn placement_key(wanted: &Wanted) -> PlacementKey {
+fn placement_key(wanted: &Wanted, piece: u32) -> PlacementKey {
     (
         wanted.pane.clone(),
         wanted.image.id,
         wanted.placement.placement_id,
         wanted.duplicate,
+        piece,
     )
 }

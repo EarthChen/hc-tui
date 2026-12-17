@@ -156,11 +156,12 @@ impl App {
         let mut graphics = std::mem::take(&mut self.graphics);
         let mut commands = Vec::new();
         let wanted = std::mem::take(&mut self.graphics_frame);
+        let occlusion = std::mem::take(&mut self.graphics_occlusion);
         if host_cleared || !enabled {
             graphics.release_all_into(&mut commands);
         }
         if enabled {
-            graphics.encode_into(&mut commands, &wanted, |want, visit| {
+            graphics.encode_into(&mut commands, &wanted, &occlusion, |want, visit| {
                 if want.pane == file_preview::PREVIEW_GRAPHICS_PANE {
                     if let Some((info, bytes)) = self.preview_image_pixels(want.image.id)
                         && info == want.image

@@ -1,7 +1,10 @@
-// Derived from herdr src/kitty_graphics.rs `clipped_placement` (Apache-2.0).
-//! Crops a placement to the pane that shows it.
+// Derived from herdr src/kitty_graphics.rs `clipped_placement` and
+// src/kitty_graphics/surface.rs `piece_source_span` (Apache-2.0).
+//! Crops a placement to the pane that shows it, and to the pieces an
+//! overlay leaves visible.
 
 use super::Wanted;
+use super::occlusion::GridPiece;
 
 /// The part of a placement that shows inside its pane, in screen cells
 /// and source pixels.
@@ -97,4 +100,84 @@ pub(super) fn clip(wanted: &Wanted) -> Option<Clipped> {
 
 fn scale(value: u32, source: u32, dest: u32) -> u32 {
     (u64::from(value) * u64::from(source) / u64::from(dest.max(1))).min(u64::from(u32::MAX)) as u32
+}
+
+/// Crops `clipped` to `piece`, a cell rectangle inside its grid. A whole
+/// piece keeps `clipped` unchanged so an unoccluded frame sends the same
+/// bytes as before.
+pub(super) fn piece(
+    clipped: Clipped,
+    piece: GridPiece,
+    cell: (u32, u32),
+    image: (u32, u32),
+) -> Clipped {
+    if piece.col == 0 && piece.row == 0 && piece.cols == clipped.cols && piece.rows == clipped.rows
+    {
+        return clipped;
+    }
+    let source_width = if clipped.source_width == 0 {
+        image.0
+    } else {
+        clipped.source_width
+    };
+    let source_height = if clipped.source_height == 0 {
+        image.1
+    } else {
+        clipped.source_height
+    };
+    let (source_x, source_width) = piece_source_span(
+        piece.col,
+        piece.cols,
+        clipped.cols,
+        cell.0,
+        clipped.x_offset,
+        source_width,
+    );
+    let (source_y, source_height) = piece_source_span(
+        piece.row,
+        piece.rows,
+        clipped.rows,
+        cell.1,
+        clipped.y_offset,
+        source_height,
+    );
+    Clipped {
+        x: clipped.x.saturating_add(piece.col as u16),
+        y: clipped.y.saturating_add(piece.row as u16),
+        cols: piece.cols,
+        rows: piece.rows,
+        source_x: clipped.source_x.saturating_add(source_x),
+        source_y: clipped.source_y.saturating_add(source_y),
+        source_width,
+        source_height,
+        x_offset: if piece.col == 0 { clipped.x_offset } else { 0 },
+        y_offset: if piece.row == 0 { clipped.y_offset } else { 0 },
+    }
+}
+
+/// Maps a piece's cells onto the source pixels shown there. The leading
+/// pixel offset shrinks the image inside its cells, and cuts use absolute
+/// boundaries so adjacent pieces share exact source edges.
+fn piece_source_span(
+    start_cell: u32,
+    cells: u32,
+    total_cells: u32,
+    cell_px: u32,
+    offset: u32,
+    source_len: u32,
+) -> (u32, u32) {
+    let display = u64::from(total_cells) * u64::from(cell_px);
+    let offset = u64::from(offset).min(display.saturating_sub(1));
+    let edge = |cell: u32| {
+        let pixel = (u64::from(cell) * u64::from(cell_px)).max(offset);
+        ((pixel - offset) * u64::from(source_len) / (display - offset).max(1)) as u32
+    };
+    let start = edge(start_cell);
+    let end = edge(start_cell + cells);
+    if end > start {
+        (start, end - start)
+    } else {
+        // An upscaled sliver still needs one source pixel; zero means "whole image".
+        (start.min(source_len.saturating_sub(1)), 1)
+    }
 }

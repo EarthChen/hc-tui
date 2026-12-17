@@ -198,6 +198,7 @@ impl App {
             sched: sched::Scheduler::default(),
             graphics: crate::kitty_graphics::HostGraphics::default(),
             graphics_frame: Vec::new(),
+            graphics_occlusion: crate::kitty_graphics::Occlusion::default(),
             focused: None,
             before_navigate: None,
             live,

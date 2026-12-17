@@ -116,3 +116,6 @@ mod shift_bypass;
 
 #[path = "pane_mouse_graphics_tests.rs"]
 mod graphics;
+
+#[path = "kitty_occlusion_tests.rs"]
+mod kitty_occlusion;

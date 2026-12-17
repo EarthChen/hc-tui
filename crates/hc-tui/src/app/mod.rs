@@ -300,6 +300,9 @@ pub struct App {
     graphics: crate::kitty_graphics::HostGraphics,
     /// Placements the last composed frame wants shown.
     graphics_frame: Vec<crate::kitty_graphics::Wanted>,
+    /// Rectangles the last composed frame painted over the pane surface,
+    /// used to crop the placements above.
+    graphics_occlusion: crate::kitty_graphics::Occlusion,
     /// The focused terminal address (Normal-mode spec).
     focused: Option<String>,
     /// The terminal to restore on navigate cancel.

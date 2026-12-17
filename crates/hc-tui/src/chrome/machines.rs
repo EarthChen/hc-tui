@@ -47,7 +47,7 @@ pub(crate) fn render(
     can_new_workspace: bool,
     palette: &Palette,
     shadow: bool,
-) -> MachineRows {
+) -> (MachineRows, Rect) {
     let count = u16::try_from(endpoints.len()).unwrap_or(u16::MAX);
     let Some(geometry) = open_centered(
         buffer,
@@ -61,7 +61,7 @@ pub(crate) fn render(
         palette,
         shadow,
     ) else {
-        return Vec::new();
+        return (Vec::new(), Rect::default());
     };
     let inner = geometry.inner;
     let base = Style::default().fg(palette.text).bg(overlay_bg(palette));
@@ -104,7 +104,7 @@ pub(crate) fn render(
         );
     }
     let first = (position + 1).saturating_sub(usize::from(list.height));
-    endpoints
+    let rows = endpoints
         .iter()
         .skip(first)
         .zip(list.y..list.bottom())
@@ -114,7 +114,8 @@ pub(crate) fn render(
             render_row(buffer, row, endpoint, highlighted, palette);
             (row, endpoint.endpoint_id.clone())
         })
-        .collect()
+        .collect();
+    (rows, geometry.outer)
 }
 
 fn render_row(
