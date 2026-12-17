@@ -89,7 +89,7 @@ pub(super) fn apc(control: &str, payload: &str) -> Vec<u8> {
 }
 
 /// A VT whose program drew a 4x2 cell image in the top-left corner.
-pub(super) fn image_vt() -> hc_vt::Vt {
+fn image_vt() -> hc_vt::Vt {
     let mut vt = hc_vt::Vt::new(60, 10, 1 << 16);
     vt.enable_kitty_graphics().unwrap();
     vt.set_cell_px(10, 20);
@@ -97,7 +97,7 @@ pub(super) fn image_vt() -> hc_vt::Vt {
     vt
 }
 
-pub(super) fn app(ids: &[&str], graphics: bool) -> App {
+fn app(ids: &[&str], graphics: bool) -> App {
     let (mut app, _) = routing_app_with(ids, &image_vt, |shell| shell.kitty_graphics = graphics);
     if graphics {
         app.host_kitty_graphics = Some(true);
@@ -123,7 +123,7 @@ pub(super) fn term() -> Terminal<Capture> {
 }
 
 /// One-based `CUP` for a pane's top-left content cell.
-pub(super) fn cup(app: &App, id: &str) -> String {
+fn cup(app: &App, id: &str) -> String {
     let rect = app
         .hit_map
         .panes
