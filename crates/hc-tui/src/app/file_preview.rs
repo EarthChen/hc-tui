@@ -329,7 +329,10 @@ impl App {
 
     pub(super) fn render_file_preview(&mut self, buf: &mut ratatui::buffer::Buffer) -> bool {
         let has_opener = !self.shell.file_link_opener.is_empty();
-        let use_kitty_graphics = self.shell.kitty_graphics;
+        // Kitty rendering needs the positive probe too, not just the
+        // setting: on a host without graphics support the modal falls
+        // back to half-blocks instead of an invisible image.
+        let use_kitty_graphics = self.host_graphics_enabled();
         let Some(modal) = self.file_preview.as_mut() else {
             self.file_preview_hits = Default::default();
             return false;

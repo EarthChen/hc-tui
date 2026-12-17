@@ -655,6 +655,55 @@ async fn ctrl_click_local_png_renders_kitty_graphics_and_clears_on_close() {
 }
 
 #[tokio::test]
+async fn local_png_falls_back_to_halfblocks_when_the_probe_is_negative() {
+    let dir = crate::test_support::TestDir::new("hctui-preview-probe-neg");
+    let file = dir.join("sample.png");
+    std::fs::write(&file, encode_test_png(64, 32)).unwrap();
+
+    let mut vt = hc_vt::Vt::new(80, 10, 1024);
+    vt.feed(b"look at sample.png now");
+    let PreviewHarness { mut app, .. } = app_for_pane("t1", dir.path().to_str().unwrap(), vt);
+    // The setting is on but the host answered the graphics probe
+    // negatively: kitty emission is gated off, so the modal must paint
+    // the half-block fallback rather than an invisible kitty image.
+    app.shell.kitty_graphics = true;
+    app.host_kitty_graphics = Some(false);
+    app.host_facts.cell_px = Some((10, 20));
+    draw_to(&mut app, 100, 30);
+    let rect = app.hit_map.panes[0].inner_rect;
+
+    ctrl_click(&mut app, rect.x + 10, rect.y);
+    recv_preview_response(&mut app).await;
+    let screen = buffer_text(&draw_to(&mut app, 100, 30));
+    assert!(
+        screen.contains('\u{2580}'),
+        "probe-negative host must paint the half-block fallback:\n{screen}"
+    );
+    let cmds = String::from_utf8_lossy(&app.frame_graphics(false)).into_owned();
+    assert!(
+        !cmds.contains("\x1b_G"),
+        "no kitty bytes on a negative probe: {cmds:?}"
+    );
+
+    // The same holds while the probe is still unanswered.
+    press_key(&mut app, Key::Escape);
+    assert!(app.file_preview.is_none());
+    app.host_kitty_graphics = None;
+    ctrl_click(&mut app, rect.x + 10, rect.y);
+    recv_preview_response(&mut app).await;
+    let screen = buffer_text(&draw_to(&mut app, 100, 30));
+    assert!(
+        screen.contains('\u{2580}'),
+        "unanswered probe must paint the half-block fallback:\n{screen}"
+    );
+    let cmds = String::from_utf8_lossy(&app.frame_graphics(false)).into_owned();
+    assert!(
+        !cmds.contains("\x1b_G"),
+        "no kitty bytes before the probe answer: {cmds:?}"
+    );
+}
+
+#[tokio::test]
 async fn ctrl_click_remote_jpeg_uses_machine_exec_and_halfblock_fallback() {
     let mut vt = hc_vt::Vt::new(80, 10, 1024);
     vt.feed(b"see sandbox:/srv/img/card.jpg ok");

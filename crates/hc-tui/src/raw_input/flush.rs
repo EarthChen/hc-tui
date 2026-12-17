@@ -111,14 +111,17 @@ impl RawInputByteFramer {
             self.held_pending_host_reply_esc = false;
         }
 
-        if self.host_graphics_reply_awaited
-            && self.buffer.as_slice() == b"\x1b_"
-            && !self.held_pending_host_reply_esc
-            && !mouse_wait_served
-        {
-            // A graphics reply can split right after its APC introducer.
-            self.held_pending_host_reply_esc = true;
-            return chunks;
+        if self.host_graphics_reply_awaited && self.buffer.as_slice() == b"\x1b_" {
+            if !self.held_pending_host_reply_esc && !mouse_wait_served {
+                // A graphics reply can split right after its APC introducer.
+                self.held_pending_host_reply_esc = true;
+                return chunks;
+            }
+            // A second idle flush with no tail: the reply is dead, and
+            // the probe flag must release with the other host holds so
+            // `awaiting_host_reply` does not outlive the quiet window.
+            self.host_graphics_reply_awaited = false;
+            self.held_pending_host_reply_esc = false;
         }
 
         if self.host_cell_size_replies_awaited > 0

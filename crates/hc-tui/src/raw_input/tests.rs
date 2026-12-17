@@ -345,3 +345,19 @@ fn split_graphics_probe_reply_stitches_back_together() {
         "{out:?}"
     );
 }
+
+#[test]
+fn dead_split_graphics_probe_reply_releases_the_probe_flag() {
+    let mut f = RawInputByteFramer::for_host_input();
+    f.host_graphics_probe_sent();
+    // The APC introducer arrives alone and its tail never comes: the
+    // first idle flush holds once, the second declares the reply dead.
+    assert!(feed(&mut f, b"\x1b_").is_empty());
+    assert!(flush(&mut f).is_empty());
+    assert!(f.awaiting_host_reply(), "still inside the quiet window");
+    flush(&mut f);
+    assert!(
+        !f.host_graphics_reply_awaited,
+        "a dead split reply must release the probe flag"
+    );
+}
