@@ -106,7 +106,9 @@ impl App {
         let mouse_capture = shell.mouse_capture;
         let mut pane = pane::Pane::new(pane_tx.clone(), open.clone());
         pane.set_scrollback_bytes(shell.scrollback_limit_bytes);
-        pane.set_kitty_graphics(shell.kitty_graphics);
+        // No kitty graphics here: the startup probe is still unanswered, so
+        // programs must see a terminal without image support until the
+        // positive reply enables it on the live pane.
         pane.set_attach_history(shell.attach_history_lines);
         App {
             notice: None,
@@ -333,10 +335,12 @@ impl App {
         pane
     }
 
-    /// A pane that sits in the tiled layout, where inline images are drawn.
+    /// A pane that sits in the tiled layout, where inline images are drawn:
+    /// it advertises image support only when the app would also emit it —
+    /// the setting and a positive host probe.
     pub(crate) fn new_tiled_pane(&self) -> pane::Pane {
         let mut pane = self.new_pane();
-        pane.set_kitty_graphics(self.shell.kitty_graphics);
+        pane.set_kitty_graphics(self.host_graphics_enabled());
         pane
     }
 }

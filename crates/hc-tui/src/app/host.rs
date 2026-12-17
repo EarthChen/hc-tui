@@ -133,11 +133,18 @@ impl App {
         // Once per resolution, exactly when the setting is on; the
         // method itself never repeats.
         self.notice_unsupported_kitty_graphics();
+        let probe_resolved = graphics_before.is_none() && self.host_kitty_graphics.is_some();
+        if probe_resolved {
+            // The pane-side gate is the same conjunction as emission: a
+            // positive reply starts advertising (enabling a live VT is
+            // safe — stored state is untouched), a negative one keeps or
+            // removes it.
+            self.apply_kitty_graphics();
+        }
         let facts_changed = self.set_host_facts(facts);
         // Only a positive resolution turns the frame visual: images may
         // now start emitting; `false` keeps the unchanged nothing.
-        let graphics_support_changed =
-            graphics_before.is_none() && self.host_kitty_graphics == Some(true);
+        let graphics_support_changed = probe_resolved && self.host_kitty_graphics == Some(true);
         appearance != self.host_appearance || facts_changed || graphics_support_changed
     }
 
@@ -271,6 +278,33 @@ mod tests {
         assert!(writes[0].starts_with(b"\x1b]10;?"));
         assert!(!writes[0].windows(7).any(|w| w == b"\x1b[?996n"));
         assert_eq!(writes[1], b"\x1b[?996n");
+    }
+
+    #[tokio::test]
+    async fn a_positive_probe_starts_advertising_images_to_existing_panes() {
+        let mut config = crate::config::Config::default();
+        config.terminal.kitty_graphics = Some(true);
+        let mut app = app(&config);
+        // The setting is on but the probe is unanswered: programs must
+        // still see a terminal without image support.
+        assert!(!app.pane.kitty_graphics_enabled());
+        assert!(app.on_host_reply(HostReply::KittyGraphics(true)));
+        assert!(app.pane.kitty_graphics_enabled());
+    }
+
+    #[tokio::test]
+    async fn an_unsupported_probe_keeps_panes_without_image_support() {
+        let mut config = crate::config::Config::default();
+        config.terminal.kitty_graphics = Some(true);
+        let mut unsupported = app(&config);
+        unsupported.on_host_reply(HostReply::PrimaryDeviceAttributes);
+        assert_eq!(unsupported.host_kitty_graphics, Some(false));
+        assert!(!unsupported.pane.kitty_graphics_enabled());
+
+        // Even a positive probe only advertises when the setting is on.
+        let mut off = app(&crate::config::Config::default());
+        off.on_host_reply(HostReply::KittyGraphics(true));
+        assert!(!off.pane.kitty_graphics_enabled());
     }
 
     #[tokio::test]

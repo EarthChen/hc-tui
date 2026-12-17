@@ -119,9 +119,16 @@ fn reload(app: &mut App) {
     app.on_action(crate::input::KeybindAction::ReloadConfig, 120);
 }
 
+/// What a positive startup probe leaves behind: pane advertising is the
+/// setting AND that answer.
+fn probe_positive(app: &mut App) {
+    app.host_kitty_graphics = Some(true);
+}
+
 #[tokio::test]
 async fn reload_turns_images_on_and_off_for_the_open_panes() {
     let mut app = app();
+    probe_positive(&mut app);
     app.observers.insert("o1".into(), app.new_tiled_pane());
     let _root = config(&mut app, "[terminal]\nkitty_graphics = true\n");
     reload(&mut app);
@@ -140,18 +147,43 @@ async fn reload_turns_images_on_and_off_for_the_open_panes() {
 }
 
 #[tokio::test]
+async fn turning_images_on_after_an_unsupported_probe_shows_the_notice_once() {
+    let mut app = app();
+    // The probe already resolved negative (DA without a graphics answer)
+    // while the setting was off: nothing is shown then.
+    app.host_kitty_graphics = Some(false);
+    let _root = config(&mut app, "[terminal]\nkitty_graphics = true\n");
+    reload(&mut app);
+    let notice = app
+        .notice
+        .as_ref()
+        .expect("turning the setting on must raise the notice");
+    assert_eq!(notice.title, "Images unavailable");
+    // …and pane advertising stays off: no support to draw with.
+    assert!(!app.pane.kitty_graphics_enabled());
+    app.notice = None;
+    reload(&mut app);
+    assert!(app.notice.is_none(), "the notice fires once per run");
+}
+
+#[tokio::test]
 async fn only_panes_in_the_layout_tell_programs_images_work() {
     // Popups, floats and size leases never draw images, so the panes
     // `new_pane` builds must answer as a terminal without image support.
     let mut app = app();
     app.shell.kitty_graphics = true;
     assert!(!app.new_pane().kitty_graphics_enabled());
+    // Even a tiled pane answers no image support while the probe is
+    // unresolved or negative: emission and advertising are one gate.
+    assert!(!app.new_tiled_pane().kitty_graphics_enabled());
+    probe_positive(&mut app);
     assert!(app.new_tiled_pane().kitty_graphics_enabled());
 }
 
 #[tokio::test]
 async fn an_invalid_terminal_section_keeps_the_running_image_setting() {
     let mut app = app();
+    probe_positive(&mut app);
     let _root = config(&mut app, "[terminal]\nkitty_graphics = true\n");
     reload(&mut app);
     std::fs::write(
@@ -167,6 +199,7 @@ async fn an_invalid_terminal_section_keeps_the_running_image_setting() {
 #[tokio::test]
 async fn an_invalid_experimental_section_keeps_the_running_image_setting() {
     let mut app = app();
+    probe_positive(&mut app);
     let _root = config(&mut app, "[experimental]\nkitty_graphics = true\n");
     reload(&mut app);
     assert_eq!(images_on(&app), (true, true));
@@ -182,6 +215,7 @@ async fn an_invalid_experimental_section_keeps_the_running_image_setting() {
 #[tokio::test]
 async fn an_invalid_ui_section_does_not_discard_a_valid_terminal_change() {
     let mut app = app();
+    probe_positive(&mut app);
     let _root = config(
         &mut app,
         "[ui]\nsidebar_width = 'wide'\n[terminal]\nkitty_graphics = true\n",
