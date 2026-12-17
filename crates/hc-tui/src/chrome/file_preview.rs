@@ -1,0 +1,393 @@
+//! Quick Preview modal chrome for clicked file links (hc-tui only).
+
+#[path = "file_preview_bars.rs"]
+mod bars;
+#[path = "file_preview_body.rs"]
+mod body;
+
+pub(crate) use bars::render_link_hover_bar;
+
+use ratatui::buffer::Buffer;
+use ratatui::layout::Rect;
+use ratatui::style::{Modifier, Style};
+use unicode_width::UnicodeWidthStr;
+
+use super::dialogs::{button, contrast};
+use super::help::CursorState;
+use super::palette::Palette;
+use super::popup_frame::{self, PopupChrome, overlay_bg};
+use super::render::{put_right_text, put_text};
+use super::scroll::ScrollMetrics;
+use super::text_editor::{self, TextEditor};
+
+/// A single case-insensitive match within a preview line (byte offsets in raw line).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct SearchMatch {
+    pub line_idx: usize,
+    pub byte_start: usize,
+    pub byte_end: usize,
+}
+
+/// View model passed from `app::file_preview` to the renderer.
+pub(crate) struct FilePreviewView<'a> {
+    pub machine: Option<&'a str>,
+    pub display_path: &'a str,
+    pub location: &'a str,
+    pub status: FilePreviewViewStatus<'a>,
+    pub target_start: Option<usize>,
+    pub target_end: Option<usize>,
+    pub scroll: usize,
+    pub horiz_scroll: usize,
+    pub search_focused: bool,
+    pub query: &'a TextEditor,
+    pub matches: &'a [SearchMatch],
+    pub active_match: Option<usize>,
+    pub has_external_opener: bool,
+    pub copied_badge: bool,
+}
+
+pub(crate) enum FilePreviewViewStatus<'a> {
+    Loading,
+    Error(&'a str),
+    Ready {
+        first_line: usize,
+        total_lines: usize,
+        lines: &'a [String],
+        truncated: bool,
+    },
+}
+
+/// Rendered hit rectangles and scroll metrics returned to `App`.
+#[derive(Default)]
+pub(crate) struct FilePreviewRender {
+    pub area: Rect,
+    pub cancel: Rect,
+    pub scrollbar: Rect,
+    pub metrics: Option<ScrollMetrics>,
+    pub max_scroll: usize,
+    pub viewport_rows: usize,
+    pub cursor: Option<CursorState>,
+}
+
+/// Computes the responsive border size for the file preview modal.
+pub(crate) fn modal_border_size(host: Rect) -> (u16, u16) {
+    let w = ((u32::from(host.width) * 86) / 100) as u16;
+    let h = ((u32::from(host.height) * 84) / 100) as u16;
+    let max_w = host.width.saturating_sub(2).max(24).min(host.width);
+    let max_h = host.height.saturating_sub(2).max(10).min(host.height);
+    (w.clamp(24.min(max_w), max_w), h.clamp(10.min(max_h), max_h))
+}
+
+/// Renders the centered file preview modal over an already dimmed backdrop.
+pub(crate) fn render(
+    buf: &mut Buffer,
+    view: &FilePreviewView<'_>,
+    palette: &Palette,
+    shadow: bool,
+) -> Option<FilePreviewRender> {
+    let (bw, bh) = modal_border_size(buf.area);
+    let geom = popup_frame::open_from_border_size(
+        buf,
+        buf.area,
+        bw,
+        bh,
+        24,
+        10,
+        palette.accent,
+        PopupChrome::Standard,
+        palette,
+        shadow,
+    )?;
+    let inner = geom.inner;
+    if inner.width < 20 || inner.height < 5 {
+        return None;
+    }
+    let bg = overlay_bg(palette);
+
+    let close_label = if view.search_focused {
+        " esc back "
+    } else {
+        " esc close "
+    };
+    let close_w = close_label.len() as u16;
+    let close = Rect::new(inner.right().saturating_sub(close_w), inner.y, close_w, 1);
+    button(
+        buf,
+        close,
+        close_label,
+        Style::default()
+            .fg(contrast(palette))
+            .bg(palette.accent)
+            .add_modifier(Modifier::BOLD),
+    );
+    let title_w = inner.width.saturating_sub(close_w + 1);
+    render_header_title(buf, inner.x, inner.y, title_w, view, palette, bg);
+
+    let cursor = render_sub_row(buf, inner.x, inner.y + 1, inner.width, view, palette, bg);
+    let body_rect = Rect::new(
+        inner.x,
+        inner.y + 2,
+        inner.width,
+        inner.height.saturating_sub(3),
+    );
+    let (scrollbar, metrics, max_scroll, viewport_rows) = match view.status {
+        FilePreviewViewStatus::Loading => {
+            let msg = format!("Loading {}...", view.display_path);
+            let y = body_rect.y + body_rect.height / 2;
+            put_text(
+                buf,
+                body_rect.x,
+                y,
+                body_rect.width,
+                &msg,
+                Style::default().fg(palette.overlay1).bg(bg),
+            );
+            (
+                Rect::default(),
+                None,
+                0,
+                usize::from(body_rect.height.max(1)),
+            )
+        }
+        FilePreviewViewStatus::Error(err) => {
+            render_error_body(buf, body_rect, err, view.has_external_opener, palette, bg);
+            (
+                Rect::default(),
+                None,
+                0,
+                usize::from(body_rect.height.max(1)),
+            )
+        }
+        FilePreviewViewStatus::Ready {
+            first_line,
+            total_lines,
+            lines,
+            ..
+        } => body::render_code_body(
+            buf,
+            body_rect,
+            view,
+            first_line,
+            total_lines,
+            lines,
+            palette,
+            bg,
+        ),
+    };
+
+    bars::render_footer(buf, inner, view, palette, bg);
+    Some(FilePreviewRender {
+        area: geom.outer,
+        cancel: close,
+        scrollbar,
+        metrics,
+        max_scroll,
+        viewport_rows,
+        cursor,
+    })
+}
+
+fn render_header_title(
+    buf: &mut Buffer,
+    x: u16,
+    y: u16,
+    width: u16,
+    view: &FilePreviewView<'_>,
+    palette: &Palette,
+    bg: ratatui::style::Color,
+) {
+    if width == 0 {
+        return;
+    }
+    let mut cur_x = x;
+    let end_x = x + width;
+    if let Some(machine) = view.machine {
+        let badge = format!("{machine} \u{00b7} ");
+        let bw = u16::try_from(UnicodeWidthStr::width(badge.as_str()))
+            .unwrap_or(u16::MAX)
+            .min(end_x.saturating_sub(cur_x));
+        put_text(
+            buf,
+            cur_x,
+            y,
+            bw,
+            &badge,
+            Style::default()
+                .fg(palette.mauve)
+                .bg(bg)
+                .add_modifier(Modifier::BOLD),
+        );
+        cur_x = cur_x.saturating_add(bw);
+    }
+    let loc_suffix = if view.location.is_empty() {
+        String::new()
+    } else {
+        format!(" {}", view.location)
+    };
+    let trunc_badge = match view.status {
+        FilePreviewViewStatus::Ready {
+            truncated: true, ..
+        } => " [partial]",
+        _ => "",
+    };
+    let suffix_w =
+        UnicodeWidthStr::width(loc_suffix.as_str()) + UnicodeWidthStr::width(trunc_badge);
+    let path_budget = usize::from(end_x.saturating_sub(cur_x)).saturating_sub(suffix_w);
+    let path_text = bars::left_truncate_path(view.display_path, path_budget);
+    let pw = u16::try_from(UnicodeWidthStr::width(path_text.as_str()))
+        .unwrap_or(u16::MAX)
+        .min(end_x.saturating_sub(cur_x));
+    put_text(
+        buf,
+        cur_x,
+        y,
+        pw,
+        &path_text,
+        Style::default()
+            .fg(palette.text)
+            .bg(bg)
+            .add_modifier(Modifier::BOLD),
+    );
+    cur_x = cur_x.saturating_add(pw);
+
+    if !loc_suffix.is_empty() && cur_x < end_x {
+        let lw = u16::try_from(UnicodeWidthStr::width(loc_suffix.as_str()))
+            .unwrap_or(u16::MAX)
+            .min(end_x.saturating_sub(cur_x));
+        put_text(
+            buf,
+            cur_x,
+            y,
+            lw,
+            &loc_suffix,
+            Style::default()
+                .fg(palette.accent)
+                .bg(bg)
+                .add_modifier(Modifier::BOLD),
+        );
+        cur_x = cur_x.saturating_add(lw);
+    }
+    if !trunc_badge.is_empty() && cur_x < end_x {
+        put_text(
+            buf,
+            cur_x,
+            y,
+            end_x.saturating_sub(cur_x),
+            trunc_badge,
+            Style::default().fg(palette.yellow).bg(bg),
+        );
+    }
+}
+
+fn render_sub_row(
+    buf: &mut Buffer,
+    x: u16,
+    y: u16,
+    width: u16,
+    view: &FilePreviewView<'_>,
+    palette: &Palette,
+    bg: ratatui::style::Color,
+) -> Option<CursorState> {
+    if view.search_focused {
+        put_text(
+            buf,
+            x,
+            y,
+            2.min(width),
+            "/ ",
+            Style::default()
+                .fg(palette.accent)
+                .bg(bg)
+                .add_modifier(Modifier::BOLD),
+        );
+        let match_info = match_counter_label(view.query.as_str(), view.matches, view.active_match);
+        let info_w = u16::try_from(match_info.len()).unwrap_or(0);
+        let field_w = width.saturating_sub(2 + info_w + 1);
+        let cursor = text_editor::render(
+            buf,
+            Rect::new(x + 2, y, field_w, 1),
+            view.query,
+            Style::default().fg(palette.text).bg(bg),
+        );
+        if !match_info.is_empty() {
+            put_right_text(
+                buf,
+                Rect::new(x, y, width, 1),
+                y,
+                &match_info,
+                Style::default().fg(palette.overlay1).bg(bg),
+            );
+        }
+        return cursor;
+    }
+    if !view.query.as_str().is_empty() {
+        let info = match_counter_label(view.query.as_str(), view.matches, view.active_match);
+        let line = format!("/ {}  {info}  (n/N next/prev, esc clear)", view.query);
+        put_text(
+            buf,
+            x,
+            y,
+            width,
+            &line,
+            Style::default().fg(palette.overlay1).bg(bg),
+        );
+        return None;
+    }
+    let sep = "\u{2500}".repeat(usize::from(width));
+    put_text(
+        buf,
+        x,
+        y,
+        width,
+        &sep,
+        Style::default().fg(palette.surface1).bg(bg),
+    );
+    None
+}
+
+fn render_error_body(
+    buf: &mut Buffer,
+    body: Rect,
+    err: &str,
+    has_external_opener: bool,
+    palette: &Palette,
+    bg: ratatui::style::Color,
+) {
+    let start_y = body.y + 1.min(body.height.saturating_sub(1));
+    put_text(
+        buf,
+        body.x,
+        start_y,
+        body.width,
+        err,
+        Style::default()
+            .fg(palette.red)
+            .bg(bg)
+            .add_modifier(Modifier::BOLD),
+    );
+    if body.height > 3 {
+        let hint = if has_external_opener {
+            "Press e to edit, c to copy path, o to open externally, or Esc to close."
+        } else {
+            "Press e to edit, c to copy path, or Esc to close."
+        };
+        put_text(
+            buf,
+            body.x,
+            start_y + 2,
+            body.width,
+            hint,
+            Style::default().fg(palette.overlay1).bg(bg),
+        );
+    }
+}
+
+fn match_counter_label(query: &str, matches: &[SearchMatch], active: Option<usize>) -> String {
+    if query.is_empty() {
+        return String::new();
+    }
+    match active {
+        Some(idx) if !matches.is_empty() => format!("{}/{}", idx + 1, matches.len()),
+        _ => "0/0".to_owned(),
+    }
+}

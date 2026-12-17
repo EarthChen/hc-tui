@@ -26,6 +26,20 @@ pub enum StatusIndicatorStyle {
     Symbols,
 }
 
+/// Default action when `Ctrl+Click` / `Super+Click` activates a file link
+/// (`ui.file_link_action`, hc-tui only).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FileLinkAction {
+    /// Open the built-in read-only file preview modal (default).
+    #[default]
+    Preview,
+    /// Open the file directly in an ephemeral popup terminal using `$EDITOR`.
+    Editor,
+    /// Run `ui.file_link_opener` on the client host (falls back to preview when unset).
+    External,
+}
+
 /// Modal backdrop dimming treatment (`ui.popup_backdrop`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Default)]
 #[serde(rename_all = "lowercase")]

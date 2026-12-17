@@ -101,6 +101,13 @@ pub struct UiConfig {
     pub popup_backdrop: PopupBackdrop,
     /// Draw a 1-cell drop shadow around modal popups and context menus. Default: true.
     pub popup_shadow: bool,
+    /// hc-tui only: default action for `Ctrl+Click` on a file link
+    /// ("preview", "editor", or "external"). Default: "preview".
+    pub file_link_action: FileLinkAction,
+    /// hc-tui only: external opener argv template for file links (e.g.
+    /// `["code", "--goto", "{path}:{line}"]`). Placeholders: `{path}`, `{line}`,
+    /// `{end_line}`, `{col}`, `{machine}`. Empty by default.
+    pub file_link_opener: Vec<String>,
     /// Expanded sidebar row composition.
     pub sidebar: SidebarConfig,
     /// Accent color for highlights, borders, and navigation UI.
@@ -149,6 +156,8 @@ impl Default for UiConfig {
             status_indicators: StatusIndicatorStyle::Dots,
             popup_backdrop: PopupBackdrop::Dim,
             popup_shadow: true,
+            file_link_action: FileLinkAction::Preview,
+            file_link_opener: Vec::new(),
             sidebar: SidebarConfig::default(),
             accent: "cyan".into(),
         }

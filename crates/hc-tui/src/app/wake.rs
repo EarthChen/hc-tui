@@ -186,6 +186,7 @@ impl App {
             && self.machines.is_none()
             && self.menu.is_none()
             && !self.help
+            && self.file_preview.is_none()
             && self.navigator.is_none()
             && self.update_modal.is_none()
             && self.settings.is_none()

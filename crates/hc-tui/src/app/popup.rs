@@ -596,19 +596,24 @@ impl App {
             }
             if super::mouse::contains(hit.inner_rect, (mouse.col, mouse.row)) {
                 if super::pane_mouse::is_link_activation_press(*mouse)
-                    && let Some(url) = self
+                    && let Some(link) = self
                         .popup
                         .as_ref()
                         .and_then(|popup| popup.pane.vt_ref())
                         .and_then(|vt| {
-                            crate::hyperlinks::resolve_pane_url(
+                            crate::file_links::resolve_pane_link(
                                 vt,
                                 mouse.col.saturating_sub(hit.inner_rect.x),
                                 mouse.row.saturating_sub(hit.inner_rect.y),
                             )
                         })
                 {
-                    self.open_resolved_url(&url);
+                    match link {
+                        crate::file_links::ResolvedLink::Web(url) => self.open_resolved_url(&url),
+                        crate::file_links::ResolvedLink::File(file) => {
+                            self.activate_file_link(&hit.pane_id, file)
+                        }
+                    }
                     return true;
                 }
                 match mouse.kind {

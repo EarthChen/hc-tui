@@ -33,6 +33,8 @@ impl App {
         let (waiting_res_tx, waiting_rx) = mpsc::channel(64);
         let (image_read_done_tx, image_read_done_rx) = mpsc::channel(8);
         let (update_tx, update_rx) = mpsc::channel(16);
+        let (file_preview_tx, file_preview_req_rx) = mpsc::channel(8);
+        let (file_preview_res_tx, file_preview_rx) = mpsc::channel(8);
         let view = View::default();
         let projection = crate::project::project_with_options(
             &view,
@@ -119,6 +121,18 @@ impl App {
             update_tx,
             update_rx,
             update_modal: None,
+            file_preview: None,
+            file_preview_hits: Default::default(),
+            file_preview_scroll_grab: None,
+            file_preview_tx,
+            file_preview_req_rx: Some(file_preview_req_rx),
+            file_preview_res_tx,
+            file_preview_rx,
+            file_preview_task: None,
+            file_preview_seq: 0,
+            remote_core_target: None,
+            open_external: Arc::new(crate::file_links::spawn_external_opener),
+            link_hover: None,
             install: None,
             install_generation: 0,
             seams: install_flow::default_seams(),

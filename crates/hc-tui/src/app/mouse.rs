@@ -94,6 +94,15 @@ impl App {
     }
 
     pub(crate) fn on_mouse(&mut self, mouse: MouseInput) -> MouseOutcome {
+        if self.file_preview.is_some() {
+            let changed = mouse.kind != MouseEventKind::Moved;
+            if changed {
+                self.handle_file_preview_mouse(mouse);
+                self.sched.mark_dirty(Instant::now());
+                return MouseOutcome::Changed;
+            }
+            return MouseOutcome::Forwarded;
+        }
         if self.popup_mouse(&mouse) {
             self.sched.mark_dirty(Instant::now());
             return MouseOutcome::Changed;
@@ -259,9 +268,25 @@ impl App {
         if mouse.kind == MouseEventKind::Moved && self.active_selection_pane().is_some() {
             return MouseOutcome::Forwarded;
         }
+        let hover_changed = if mouse.kind == MouseEventKind::Moved {
+            self.update_link_hover(mouse)
+        } else {
+            false
+        };
         match self.route_pane_mouse(mouse) {
-            MouseOutcome::Unhandled => {}
-            MouseOutcome::Forwarded => return MouseOutcome::Forwarded,
+            MouseOutcome::Unhandled => {
+                if hover_changed {
+                    self.sched.mark_dirty(Instant::now());
+                    return MouseOutcome::Changed;
+                }
+            }
+            MouseOutcome::Forwarded => {
+                if hover_changed {
+                    self.sched.mark_dirty(Instant::now());
+                    return MouseOutcome::Changed;
+                }
+                return MouseOutcome::Forwarded;
+            }
             MouseOutcome::Changed => {
                 self.sched.mark_dirty(Instant::now());
                 return MouseOutcome::Changed;

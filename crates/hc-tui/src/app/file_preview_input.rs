@@ -1,0 +1,219 @@
+//! Keyboard, paste/IME text, and mouse input handling for the Quick Preview modal.
+
+use std::time::Instant;
+
+use crossterm::event::{KeyCode, KeyModifiers};
+use ratatui::layout::{Position, Rect};
+
+use super::App;
+use super::input::{MouseButton, MouseEventKind, MouseInput, TerminalKey};
+
+impl App {
+    pub(super) fn handle_file_preview_key(&mut self, key: &TerminalKey) {
+        let combo = crate::input::terminal_key_of(key);
+        let (code, modifiers) = crate::config::normalize_key_combo((combo.code, combo.modifiers));
+        let character = crate::keybind_help::keybind_help_text_char(key);
+        let viewport = self.file_preview_hits.viewport_rows.max(1);
+        let max_scroll = self.file_preview_hits.max_scroll;
+        let Some(modal) = self.file_preview.as_mut() else {
+            return;
+        };
+        modal.copied_badge = false;
+        if modal.search_focused {
+            if let Some(changed) = modal.query.handle_key(key) {
+                if changed {
+                    modal.recompute_matches();
+                    if let Some(idx) = modal.active_match
+                        && let Some(m) = modal.matches.get(idx)
+                    {
+                        modal.center_on_line(m.line_idx, viewport);
+                    }
+                }
+                self.sched.mark_dirty(Instant::now());
+                return;
+            }
+            match code {
+                KeyCode::Esc => {
+                    modal.search_focused = false;
+                    modal.query.clear();
+                    modal.matches.clear();
+                    modal.active_match = None;
+                }
+                KeyCode::Enter => {
+                    modal.search_focused = false;
+                    if let Some(idx) = modal.active_match
+                        && let Some(m) = modal.matches.get(idx)
+                    {
+                        modal.center_on_line(m.line_idx, viewport);
+                    }
+                }
+                KeyCode::Up => modal.scroll = modal.scroll.saturating_sub(1),
+                KeyCode::Down => modal.scroll = (modal.scroll + 1).min(max_scroll),
+                KeyCode::PageUp => modal.scroll = modal.scroll.saturating_sub(viewport),
+                KeyCode::PageDown => modal.scroll = (modal.scroll + viewport).min(max_scroll),
+                _ => {}
+            }
+            self.sched.mark_dirty(Instant::now());
+            return;
+        }
+
+        let half = (viewport / 2).max(1);
+        match code {
+            KeyCode::Esc => {
+                if !modal.query.as_str().is_empty() {
+                    modal.query.clear();
+                    modal.matches.clear();
+                    modal.active_match = None;
+                } else {
+                    self.file_preview = None;
+                }
+            }
+            KeyCode::Char('q') if modifiers.is_empty() => self.file_preview = None,
+            KeyCode::Up | KeyCode::Char('k') if modifiers.is_empty() => {
+                modal.scroll = modal.scroll.saturating_sub(1);
+            }
+            KeyCode::Down | KeyCode::Char('j') if modifiers.is_empty() => {
+                modal.scroll = (modal.scroll + 1).min(max_scroll);
+            }
+            KeyCode::PageUp => modal.scroll = modal.scroll.saturating_sub(viewport),
+            KeyCode::PageDown => modal.scroll = (modal.scroll + viewport).min(max_scroll),
+            KeyCode::Char('u') if modifiers == KeyModifiers::CONTROL => {
+                modal.scroll = modal.scroll.saturating_sub(half);
+            }
+            KeyCode::Char('d') if modifiers == KeyModifiers::CONTROL => {
+                modal.scroll = (modal.scroll + half).min(max_scroll);
+            }
+            KeyCode::Home | KeyCode::Char('g') if modifiers.is_empty() => modal.scroll = 0,
+            KeyCode::End | KeyCode::Char('G') => modal.scroll = max_scroll,
+            KeyCode::Left | KeyCode::Char('h') if modifiers.is_empty() => {
+                modal.horiz_scroll = modal.horiz_scroll.saturating_sub(4);
+            }
+            KeyCode::Right | KeyCode::Char('l') if modifiers.is_empty() => {
+                modal.horiz_scroll = modal.horiz_scroll.saturating_add(4);
+            }
+            KeyCode::Char('0') if modifiers.is_empty() => modal.horiz_scroll = 0,
+            KeyCode::Char('n') if modifiers.is_empty() => self.step_preview_match(true),
+            KeyCode::Char('N') => self.step_preview_match(false),
+            KeyCode::Char('c') if modifiers.is_empty() => self.copy_preview_path(),
+            KeyCode::Char('e') if modifiers.is_empty() => self.edit_preview_in_popup(),
+            KeyCode::Char('o') if modifiers.is_empty() => self.open_preview_external(),
+            _ if character == Some('/') => modal.search_focused = true,
+            _ => {}
+        }
+        self.sched.mark_dirty(Instant::now());
+    }
+
+    pub(super) fn insert_file_preview_text(&mut self, text: &str) -> bool {
+        let viewport = self.file_preview_hits.viewport_rows.max(1);
+        let Some(modal) = self.file_preview.as_mut() else {
+            return false;
+        };
+        if modal.search_focused && modal.query.insert(text) {
+            modal.recompute_matches();
+            if let Some(idx) = modal.active_match
+                && let Some(m) = modal.matches.get(idx)
+            {
+                modal.center_on_line(m.line_idx, viewport);
+            }
+        }
+        true
+    }
+
+    pub(super) fn handle_file_preview_mouse(&mut self, mouse: MouseInput) {
+        let contains = |rect: Rect| rect.contains(Position::new(mouse.col, mouse.row));
+        let max_scroll = self.file_preview_hits.max_scroll;
+        match mouse.kind {
+            MouseEventKind::ScrollUp => {
+                if let Some(modal) = self.file_preview.as_mut() {
+                    modal.scroll = modal.scroll.saturating_sub(3);
+                }
+            }
+            MouseEventKind::ScrollDown => {
+                if let Some(modal) = self.file_preview.as_mut() {
+                    modal.scroll = (modal.scroll + 3).min(max_scroll);
+                }
+            }
+            MouseEventKind::ScrollLeft => {
+                if let Some(modal) = self.file_preview.as_mut() {
+                    modal.horiz_scroll = modal.horiz_scroll.saturating_sub(4);
+                }
+            }
+            MouseEventKind::ScrollRight => {
+                if let Some(modal) = self.file_preview.as_mut() {
+                    modal.horiz_scroll = modal.horiz_scroll.saturating_add(4);
+                }
+            }
+            MouseEventKind::Down(MouseButton::Left) => {
+                if contains(self.file_preview_hits.scrollbar) {
+                    if let Some(metrics) = self.file_preview_hits.metrics {
+                        self.file_preview_scroll_grab =
+                            crate::chrome::scroll::scrollbar_thumb_grab_offset(
+                                metrics,
+                                self.file_preview_hits.scrollbar,
+                                mouse.row,
+                            );
+                        if self.file_preview_scroll_grab.is_none()
+                            && let Some(modal) = self.file_preview.as_mut()
+                        {
+                            let offset = crate::chrome::scroll::scrollbar_offset_from_row(
+                                metrics,
+                                self.file_preview_hits.scrollbar,
+                                mouse.row,
+                            );
+                            modal.scroll = metrics.max_offset_from_bottom.saturating_sub(offset);
+                        }
+                    }
+                } else if contains(self.file_preview_hits.cancel) {
+                    if let Some(modal) = self.file_preview.as_mut()
+                        && modal.search_focused
+                    {
+                        modal.search_focused = false;
+                        modal.query.clear();
+                        modal.matches.clear();
+                        modal.active_match = None;
+                    } else {
+                        self.file_preview = None;
+                    }
+                } else if !contains(self.file_preview_hits.area) {
+                    self.file_preview = None;
+                }
+            }
+            MouseEventKind::Drag(MouseButton::Left) => {
+                if let (Some(grab), Some(metrics), Some(modal)) = (
+                    self.file_preview_scroll_grab,
+                    self.file_preview_hits.metrics,
+                    self.file_preview.as_mut(),
+                ) {
+                    let offset = crate::chrome::scroll::scrollbar_offset_from_drag_row(
+                        metrics,
+                        self.file_preview_hits.scrollbar,
+                        mouse.row,
+                        grab,
+                    );
+                    modal.scroll = metrics.max_offset_from_bottom.saturating_sub(offset);
+                }
+            }
+            MouseEventKind::Up(MouseButton::Left) => self.file_preview_scroll_grab = None,
+            _ => {}
+        }
+    }
+
+    fn step_preview_match(&mut self, forward: bool) {
+        let viewport = self.file_preview_hits.viewport_rows.max(1);
+        let Some(modal) = self.file_preview.as_mut() else {
+            return;
+        };
+        if modal.matches.is_empty() {
+            return;
+        }
+        let len = modal.matches.len();
+        let next = match modal.active_match {
+            Some(cur) if forward => (cur + 1) % len,
+            Some(cur) => (cur + len - 1) % len,
+            None => 0,
+        };
+        modal.active_match = Some(next);
+        let line_idx = modal.matches[next].line_idx;
+        modal.center_on_line(line_idx, viewport);
+    }
+}

@@ -254,6 +254,7 @@ impl App {
         let mut pane_open = true;
         let mut image_read_done_open = true;
         let mut update_open = true;
+        let mut file_preview_open = true;
         let mut need_pane_sync = true;
         let mut pending_event: Option<UiEvent> = None;
         let mut consecutive_mouse_turns: u8 = 0;
@@ -330,6 +331,17 @@ impl App {
                         kind = WakeKind::View;
                     }
                     None => update_open = false,
+                },
+                resp = self.file_preview_rx.recv(), if file_preview_open => match resp {
+                    Some(first) => {
+                        self.on_file_preview_response(first);
+                        while let Ok(resp) = self.file_preview_rx.try_recv() {
+                            self.on_file_preview_response(resp);
+                        }
+                        dirty = true;
+                        kind = WakeKind::View;
+                    }
+                    None => file_preview_open = false,
                 },
                 seen = self.seen_rx.recv(), if seen_open => match seen {
                     Some(first) => {

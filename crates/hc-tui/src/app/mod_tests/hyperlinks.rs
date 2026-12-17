@@ -205,10 +205,15 @@ async fn ctrl_click_opens_plain_text_wrapped_url_and_rejects_unsafe_scheme() {
         ["https://example.com/wrapped/path/123"]
     );
 
-    // Unsafe `file://` OSC 8 link is refused on Ctrl+Click.
+    // `file://` OSC 8 links never invoke `open_url` (`xdg-open`/`open`): they
+    // route to the built-in read-only file preview modal instead.
     opened.lock().unwrap().clear();
     ctrl_click(&mut app, rect.x + 1, rect.y + 3);
     assert!(opened.lock().unwrap().is_empty());
+    assert!(
+        app.file_preview.is_some(),
+        "local file:// OSC 8 link should open the read-only preview modal"
+    );
 }
 
 #[tokio::test]

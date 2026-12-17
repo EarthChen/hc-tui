@@ -302,6 +302,10 @@ pub async fn run(endpoint: &Endpoint, env: &Env) -> Result<Option<PathBuf>, Stri
         env.get(std::ffi::OsStr::new("SSH_CONNECTION")).is_some()
             || env.get(std::ffi::OsStr::new("SSH_TTY")).is_some(),
     );
+    app.set_remote_core_target(match endpoint {
+        Endpoint::Remote(remote) => Some(remote.target.clone()),
+        Endpoint::Local(_) => None,
+    });
 
     let backend =
         crate::ansi::AnsiBackend::new(HostOutput::new(std::io::stdout(), Arc::clone(&probe)));

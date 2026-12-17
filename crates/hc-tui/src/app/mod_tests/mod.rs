@@ -14,6 +14,7 @@ mod empty_core_workspace;
 mod endpoint_nav;
 mod endpoint_nav_b;
 mod endpoint_reveal;
+mod file_preview;
 mod float_draw;
 mod float_mouse;
 mod float_size;

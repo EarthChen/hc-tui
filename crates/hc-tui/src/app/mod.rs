@@ -24,6 +24,11 @@ pub(crate) mod creation;
 mod dialogs;
 mod draw;
 mod endpoint_navigation;
+mod file_preview;
+mod file_preview_actions;
+mod file_preview_fallback;
+mod file_preview_input;
+mod file_preview_worker;
 mod float;
 mod float_draw;
 mod float_reconcile;
@@ -158,6 +163,26 @@ pub struct App {
     update_rx: mpsc::Receiver<update_flow::UpdateEvent>,
     /// The open update card, if any.
     update_modal: Option<update_modal::UpdateModal>,
+    /// Quick Preview modal opened by `Ctrl+Click` on a file link (hc-tui only).
+    file_preview: Option<file_preview::FilePreviewModal>,
+    /// Last frame's file preview modal hit rectangles.
+    file_preview_hits: crate::chrome::file_preview::FilePreviewRender,
+    /// Scrollbar drag grab offset inside the file preview modal.
+    file_preview_scroll_grab: Option<u16>,
+    /// Async file-preview reader worker channels and task handle.
+    file_preview_tx: mpsc::Sender<file_preview_worker::ReadRequest>,
+    file_preview_req_rx: Option<mpsc::Receiver<file_preview_worker::ReadRequest>>,
+    file_preview_res_tx: mpsc::Sender<file_preview_worker::ReadResponse>,
+    file_preview_rx: mpsc::Receiver<file_preview_worker::ReadResponse>,
+    file_preview_task: Option<tokio::task::JoinHandle<()>>,
+    /// Request generation id for dropping stale async preview replies.
+    file_preview_seq: u64,
+    /// SSH target when running `hc-tui --remote <target>` (for `{machine}` opener expansion).
+    remote_core_target: Option<String>,
+    /// Injectable external file opener hook (`ui.file_link_opener`).
+    open_external: crate::file_links::ExternalOpener,
+    /// Subtle bottom-row link hint shown only while holding `Ctrl`/`Super` over a link.
+    link_hover: Option<file_preview::LinkHover>,
     /// The installer run in flight or finished, if any.
     install: Option<install_flow::Install>,
     /// Source of installer run ids; a stale run's events are ignored.

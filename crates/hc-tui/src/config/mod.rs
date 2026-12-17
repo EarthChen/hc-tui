@@ -146,6 +146,7 @@ impl Config {
             .chain(self.theme.diagnostics())
             .chain(tab_bar::tab_bar_right_diagnostics(&self.ui.tab_bar_right))
             .chain(self.invalid_sidebar_bounds_diagnostic())
+            .chain(self.invalid_file_link_opener_diagnostic())
             .chain(window_title::window_title_diagnostics(
                 &self.ui.window_title,
             ))
@@ -161,6 +162,23 @@ impl Config {
                     self.ui.sidebar_min_width, self.ui.sidebar_max_width
                 )
             })
+    }
+
+    pub(crate) fn invalid_file_link_opener_diagnostic(&self) -> Option<String> {
+        let opener = &self.ui.file_link_opener;
+        if let Some(program) = opener.first()
+            && program.trim().is_empty()
+        {
+            return Some(
+                "ui.file_link_opener[0] must be a non-empty program name; ignoring opener".into(),
+            );
+        }
+        if self.ui.file_link_action == FileLinkAction::External && opener.is_empty() {
+            return Some(
+                "ui.file_link_action = \"external\" requires ui.file_link_opener; falling back to preview".into(),
+            );
+        }
+        None
     }
 
     pub(crate) fn remote_image_paste_key(&self) -> Result<Option<keybinds::KeyCombo>, String> {

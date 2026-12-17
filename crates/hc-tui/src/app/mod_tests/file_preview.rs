@@ -1,0 +1,580 @@
+//! End-to-end tests for clickable file links, the Quick Preview modal,
+//! cross-machine `file.read` / `machine.exec` fetching, `$EDITOR` popup,
+//! OSC 52 copy, external opener safety, and zero-overhead `Ctrl+Hover`.
+
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use hc_proto::watch::Link;
+use hc_vt::{Action as KeyAction, Key, KeyInput, Mods};
+use serde_json::{Value, json};
+use tokio::sync::mpsc;
+
+use super::branch_probe_support::{ran, rpc_error, serve};
+use super::*;
+use crate::app::input::{MouseButton, MouseEventKind, MouseInput, TerminalKey};
+use crate::app::pane_mouse::MouseOutcome;
+use crate::config::FileLinkAction;
+use crate::testcore;
+
+const PREVIEW_METHODS: &[&str] = &[
+    "file.read",
+    "machine.exec",
+    "terminal.run",
+    "doc.get",
+    "machine.list",
+    "terminal.list",
+];
+
+struct PreviewHarness {
+    app: App,
+    opened_urls: Arc<Mutex<Vec<String>>>,
+    opened_ext: Arc<Mutex<Vec<Vec<String>>>>,
+    host_bytes: Arc<Mutex<Vec<u8>>>,
+}
+
+fn app_for_pane(pane_id: &str, cwd: &str, vt: hc_vt::Vt) -> PreviewHarness {
+    let opened_urls = Arc::new(Mutex::new(Vec::new()));
+    let opened_ext = Arc::new(Mutex::new(Vec::new()));
+    let host_bytes = Arc::new(Mutex::new(Vec::new()));
+
+    let mut app = app();
+    let mut term = crate::sidebar::fixture::term(pane_id);
+    term.pid = Some(1);
+    term.created_ms = 1;
+    term.cwd = cwd.to_owned();
+    term.labels.insert("herdr.space".into(), "demo".into());
+    term.labels.insert("herdr.tab".into(), "main".into());
+    let mut view = View {
+        link: Link::Online,
+        rpc: Link::Online,
+        core: Some(hc_proto::hello::CoreInfo {
+            id: "core-fake-1".into(),
+            name: "fake-core".into(),
+            hostname: None,
+        }),
+        machines: Some(
+            crate::project::machine_of(pane_id)
+                .map(|m| vec![crate::sidebar::fixture::machine(m, "online")])
+                .unwrap_or_default(),
+        ),
+        ..Default::default()
+    };
+    view.inventory_mut().replace(1, vec![term]);
+    app.view = view;
+    app.shell.sidebar_start_collapsed = true;
+    app.shell_state.sidebar_collapsed = true;
+    app.focused = Some(pane_id.to_owned());
+    app.refresh_projection();
+    app.sync_target();
+    app.pane.install_vt(vt);
+
+    let url_hook = Arc::clone(&opened_urls);
+    app.open_url = Arc::new(move |url: &str| {
+        url_hook.lock().unwrap().push(url.to_owned());
+        Ok(())
+    });
+    let ext_hook = Arc::clone(&opened_ext);
+    app.open_external = Arc::new(move |argv: &[String]| {
+        ext_hook.lock().unwrap().push(argv.to_vec());
+        Ok(())
+    });
+    let bytes_hook = Arc::clone(&host_bytes);
+    app.set_host_control(Box::new(move |bytes| {
+        bytes_hook.lock().unwrap().extend_from_slice(bytes);
+        Ok(())
+    }));
+    PreviewHarness {
+        app,
+        opened_urls,
+        opened_ext,
+        host_bytes,
+    }
+}
+
+fn ctrl_click(app: &mut App, col: u16, row: u16) -> MouseOutcome {
+    app.on_mouse(MouseInput {
+        kind: MouseEventKind::Down(MouseButton::Left),
+        col,
+        row,
+        mods: Mods::CTRL,
+        sgr_position: None,
+    })
+}
+
+fn press_char(app: &mut App, ch: char) {
+    app.on_key(
+        TerminalKey::new(KeyInput {
+            key: Key::Char(ch),
+            mods: Mods::NONE,
+            action: KeyAction::Press,
+        }),
+        100,
+    );
+}
+
+fn press_key(app: &mut App, key: Key) {
+    app.on_key(
+        TerminalKey::new(KeyInput {
+            key,
+            mods: Mods::NONE,
+            action: KeyAction::Press,
+        }),
+        100,
+    );
+}
+
+async fn recv_preview_response(app: &mut App) {
+    let resp = tokio::time::timeout(Duration::from_secs(5), app.file_preview_rx.recv())
+        .await
+        .expect("timed out waiting for file preview response")
+        .expect("file preview channel closed");
+    app.on_file_preview_response(resp);
+}
+
+fn buffer_text(backend: &TestBackend) -> String {
+    let buf = backend.buffer();
+    (0..buf.area.height)
+        .map(|y| {
+            (0..buf.area.width)
+                .map(|x| buf[(x, y)].symbol())
+                .collect::<String>()
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+#[tokio::test]
+async fn ctrl_click_file_link_previews_via_file_read_search_copy_and_close() {
+    let mut vt = hc_vt::Vt::new(80, 12, 1024);
+    vt.feed(
+        b"check \x1b]8;;file:///home/alice/repo/src/store.py#L42-L44\x1b\\src/store.py:42-44\x1b]8;;\x1b\\ now",
+    );
+    let PreviewHarness {
+        mut app,
+        opened_urls,
+        host_bytes,
+        ..
+    } = app_for_pane("host-a/t1", "/home/alice/repo", vt);
+
+    let (rpc_tx, rpc_rx) = mpsc::channel(4);
+    let (req_tx, mut req_rx) = mpsc::channel(16);
+    let _server = serve(
+        rpc_rx,
+        req_tx,
+        PREVIEW_METHODS,
+        Arc::new(|req: &Value| match req["method"].as_str() {
+            Some("machine.exec") => ran(0, false, "/home/alice\n", ""),
+            Some("file.read") => {
+                let text = (1..=60)
+                    .map(|n| {
+                        if n == 42 {
+                            "def find_match(): # needle_here\n".to_owned()
+                        } else if n == 50 {
+                            "return needle_here\n".to_owned()
+                        } else {
+                            format!("line_content_{n}\n")
+                        }
+                    })
+                    .collect::<String>();
+                Ok(json!({
+                    "text": text,
+                    "first": 1,
+                    "last": 60,
+                    "lines": 60,
+                }))
+            }
+            _ => rpc_error(-32601, "unknown_method"),
+        }),
+    );
+    app.set_operations(testcore::shared_rpc_opener(rpc_tx));
+
+    draw_to(&mut app, 100, 30);
+    let rect = app.hit_map.panes[0].inner_rect;
+    // Click on "src/store.py:42-44" (starts at col 6).
+    ctrl_click(&mut app, rect.x + 8, rect.y);
+    assert!(
+        opened_urls.lock().unwrap().is_empty(),
+        "file links must never be sent to open_url"
+    );
+    assert!(app.file_preview.is_some());
+
+    recv_preview_response(&mut app).await;
+    // Verify `file.read` targeted `host-a` with the decoded path.
+    let mut saw_file_read = false;
+    while let Ok(req) = req_rx.try_recv() {
+        if req["method"] == "file.read" {
+            assert_eq!(req["params"]["on"], "host-a");
+            assert_eq!(req["params"]["path"], "/home/alice/repo/src/store.py");
+            saw_file_read = true;
+        }
+    }
+    assert!(saw_file_read, "expected file.read RPC call");
+
+    let rendered = buffer_text(&draw_to(&mut app, 100, 30));
+    assert!(
+        rendered.contains("host-a") && rendered.contains("L42-44"),
+        "header should show remote machine and line range:\n{rendered}"
+    );
+    assert!(
+        rendered.contains("def find_match(): # needle_here"),
+        "preview should auto-scroll to line 42:\n{rendered}"
+    );
+
+    // Search inside the preview (`/` -> `needle` -> Enter -> `n`).
+    press_char(&mut app, '/');
+    for ch in "needle".chars() {
+        press_char(&mut app, ch);
+    }
+    press_key(&mut app, Key::Enter);
+    assert_eq!(app.file_preview.as_ref().unwrap().matches.len(), 2);
+    assert_eq!(app.file_preview.as_ref().unwrap().active_match, Some(0));
+    press_char(&mut app, 'n');
+    assert_eq!(app.file_preview.as_ref().unwrap().active_match, Some(1));
+
+    // `c` copies resolved path with line range via OSC 52.
+    press_char(&mut app, 'c');
+    let osc52 = String::from_utf8_lossy(&host_bytes.lock().unwrap()).into_owned();
+    let expected = crate::selection::osc52_sequence(b"/home/alice/repo/src/store.py:42-44");
+    assert!(
+        osc52.contains(&expected),
+        "expected OSC 52 copy payload, got {osc52:?}"
+    );
+
+    // First Esc clears search query; second Esc closes the modal.
+    press_key(&mut app, Key::Escape);
+    assert!(app.file_preview.is_some());
+    assert!(app.file_preview.as_ref().unwrap().query.is_empty());
+    press_key(&mut app, Key::Escape);
+    assert!(app.file_preview.is_none());
+}
+
+#[tokio::test]
+async fn preview_edit_key_spawns_ephemeral_editor_popup_on_target_machine() {
+    let mut vt = hc_vt::Vt::new(80, 10, 1024);
+    vt.feed(b"open ~/notes/guide.md:18 please");
+    let PreviewHarness { mut app, .. } = app_for_pane("host-a/t1", "/home/alice/work", vt);
+
+    let (rpc_tx, rpc_rx) = mpsc::channel(4);
+    let (req_tx, mut req_rx) = mpsc::channel(16);
+    let _server = serve(
+        rpc_rx,
+        req_tx,
+        PREVIEW_METHODS,
+        Arc::new(|req: &Value| match req["method"].as_str() {
+            Some("machine.exec") => ran(0, false, "/home/alice\n", ""),
+            Some("file.read") => Ok(json!({
+                "text": "hello world\n",
+                "first": 1,
+                "last": 1,
+                "lines": 1,
+            })),
+            Some("terminal.run") => Ok(json!({
+                "terminal": {
+                    "address": "host-a/t99",
+                    "created_ms": 12345,
+                    "cwd": "/home/alice/work",
+                    "state": "live",
+                    "labels": {"hc-tui.popup": "1"},
+                }
+            })),
+            _ => rpc_error(-32601, "unknown_method"),
+        }),
+    );
+    app.set_operations(testcore::shared_rpc_opener(rpc_tx));
+
+    draw_to(&mut app, 100, 30);
+    let rect = app.hit_map.panes[0].inner_rect;
+    ctrl_click(&mut app, rect.x + 8, rect.y);
+    recv_preview_response(&mut app).await;
+
+    // Press `e` to upgrade into `$EDITOR` popup on `host-a`.
+    press_char(&mut app, 'e');
+    assert!(
+        app.file_preview.is_none(),
+        "preview modal closes when launching editor"
+    );
+
+    let mut run_params = None;
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    while tokio::time::Instant::now() < deadline {
+        if let Ok(Some(req)) = tokio::time::timeout(Duration::from_millis(200), req_rx.recv()).await
+            && req["method"] == "terminal.run"
+        {
+            run_params = Some(req["params"].clone());
+            break;
+        }
+    }
+    let params = run_params.expect("expected terminal.run for editor popup");
+    assert_eq!(params["on"], "host-a");
+    assert_eq!(params["rm"], true);
+    assert_eq!(params["labels"]["hc-tui.popup"], "1");
+    let argv = params["argv"].as_array().expect("argv array");
+    assert_eq!(argv[0], "sh");
+    assert_eq!(argv[1], "-c");
+    assert_eq!(argv[4], "/home/alice/notes/guide.md");
+    assert_eq!(argv[5], "18");
+}
+
+#[tokio::test]
+async fn preview_falls_back_to_machine_exec_and_rejects_binary_files() {
+    let mut vt = hc_vt::Vt::new(80, 10, 1024);
+    vt.feed(b"see src/alpha.txt:2 and src/bin.dat:1");
+    let PreviewHarness { mut app, .. } = app_for_pane("host-a/t1", "/srv/app", vt);
+
+    let (rpc_tx, rpc_rx) = mpsc::channel(4);
+    let (req_tx, _req_rx) = mpsc::channel(16);
+    // Core advertises `machine.exec` only (no `file.read`).
+    const EXEC_ONLY: &[&str] = &["machine.exec", "doc.get", "machine.list", "terminal.list"];
+    let _server = serve(
+        rpc_rx,
+        req_tx,
+        EXEC_ONLY,
+        Arc::new(|req: &Value| {
+            let argv = req["params"]["argv"]
+                .as_array()
+                .cloned()
+                .unwrap_or_default();
+            if argv.get(2).and_then(Value::as_str) == Some("printf %s \"$HOME\"") {
+                return ran(0, false, "/home/alice\n", "");
+            }
+            let raw_path = argv.get(4).and_then(Value::as_str).unwrap_or("");
+            if raw_path == "src/alpha.txt" {
+                ran(
+                    0,
+                    false,
+                    "OK\t12\t/srv/app/src/alpha.txt\nfirst\nsecond\n",
+                    "",
+                )
+            } else {
+                let mut payload = b"OK\t4\t/srv/app/src/bin.dat\n".to_vec();
+                payload.extend_from_slice(&[0x89, b'P', b'N', 0x00]);
+                Ok(json!({
+                    "code": 0, "signal": null,
+                    "stdout": crate::selection::base64_encode(&payload),
+                    "stderr": "",
+                    "truncated": false, "timed_out": false, "ms": 1,
+                }))
+            }
+        }),
+    );
+    app.set_operations(testcore::shared_rpc_opener(rpc_tx));
+
+    draw_to(&mut app, 100, 30);
+    let rect = app.hit_map.panes[0].inner_rect;
+    // Click `src/alpha.txt:2`.
+    ctrl_click(&mut app, rect.x + 6, rect.y);
+    recv_preview_response(&mut app).await;
+    let rendered = buffer_text(&draw_to(&mut app, 100, 30));
+    assert!(rendered.contains("second"), "{rendered}");
+
+    // Close and click `src/bin.dat:1` -> clean binary refusal.
+    press_key(&mut app, Key::Escape);
+    ctrl_click(&mut app, rect.x + 26, rect.y);
+    recv_preview_response(&mut app).await;
+    let err_screen = buffer_text(&draw_to(&mut app, 100, 30));
+    assert!(
+        err_screen.contains("Binary or non-UTF-8 file cannot be previewed"),
+        "{err_screen}"
+    );
+}
+
+#[tokio::test]
+async fn external_opener_guards_remote_files_unless_machine_placeholder_present() {
+    let mut vt = hc_vt::Vt::new(80, 10, 1024);
+    vt.feed(b"edit src/main.rs:9 ok");
+    let PreviewHarness {
+        mut app,
+        opened_ext,
+        ..
+    } = app_for_pane("t1", "/work/demo", vt);
+    app.shell.file_link_action = FileLinkAction::External;
+    app.shell.file_link_opener = vec!["code".into(), "--goto".into(), "{path}:{line}".into()];
+    draw_to(&mut app, 100, 30);
+    let rect = app.hit_map.panes[0].inner_rect;
+
+    ctrl_click(&mut app, rect.x + 7, rect.y);
+    assert_eq!(
+        opened_ext.lock().unwrap().as_slice(),
+        [vec![
+            "code".to_owned(),
+            "--goto".to_owned(),
+            "/work/demo/src/main.rs:9".to_owned(),
+        ]]
+    );
+
+    // On a remote pane without `{machine}`, External safely falls back to Preview.
+    let mut vt_remote = hc_vt::Vt::new(80, 10, 1024);
+    vt_remote.feed(b"edit src/main.rs:9 ok");
+    let PreviewHarness {
+        app: mut remote_app,
+        opened_ext: remote_ext,
+        ..
+    } = app_for_pane("host-a/t1", "/srv/demo", vt_remote);
+    remote_app.shell.file_link_action = FileLinkAction::External;
+    remote_app.shell.file_link_opener =
+        vec!["code".into(), "--goto".into(), "{path}:{line}".into()];
+    draw_to(&mut remote_app, 100, 30);
+    let r_rect = remote_app.hit_map.panes[0].inner_rect;
+
+    ctrl_click(&mut remote_app, r_rect.x + 7, r_rect.y);
+    assert!(remote_ext.lock().unwrap().is_empty());
+    assert!(remote_app.file_preview.is_some());
+    // Pressing `o` inside preview reports why remote external open was refused.
+    press_char(&mut remote_app, 'o');
+    assert_eq!(
+        remote_app.notice.as_ref().map(|n| n.title.as_str()),
+        Some("Remote file opener")
+    );
+
+    // With `{machine}` in template, remote External succeeds with substituted host.
+    press_key(&mut remote_app, Key::Escape);
+    remote_app.shell.file_link_opener = vec![
+        "code".into(),
+        "--remote".into(),
+        "ssh-remote+{machine}".into(),
+        "--goto".into(),
+        "{path}:{line}".into(),
+    ];
+    ctrl_click(&mut remote_app, r_rect.x + 7, r_rect.y);
+    assert_eq!(
+        remote_ext.lock().unwrap().as_slice(),
+        [vec![
+            "code".to_owned(),
+            "--remote".to_owned(),
+            "ssh-remote+host-a".to_owned(),
+            "--goto".to_owned(),
+            "/srv/demo/src/main.rs:9".to_owned(),
+        ]]
+    );
+}
+
+#[tokio::test]
+async fn ctrl_hover_shows_link_hint_while_plain_move_stays_zero_redraw() {
+    let mut vt = hc_vt::Vt::new(80, 10, 1024);
+    vt.feed(b"see src/lib.rs:12 ok");
+    let PreviewHarness { mut app, .. } = app_for_pane("t1", "/work", vt);
+    draw_to(&mut app, 100, 30);
+    let rect = app.hit_map.panes[0].inner_rect;
+
+    // Plain mouse move does zero work and triggers no redraw.
+    let plain = app.on_mouse(MouseInput {
+        kind: MouseEventKind::Moved,
+        col: rect.x + 6,
+        row: rect.y,
+        mods: Mods::NONE,
+        sgr_position: None,
+    });
+    assert_eq!(plain, MouseOutcome::Unhandled);
+    assert!(app.link_hover.is_none());
+
+    // Ctrl+Hover shows the hint bar once, then stays silent on same link.
+    let first_ctrl = app.on_mouse(MouseInput {
+        kind: MouseEventKind::Moved,
+        col: rect.x + 6,
+        row: rect.y,
+        mods: Mods::CTRL,
+        sgr_position: None,
+    });
+    assert_eq!(first_ctrl, MouseOutcome::Changed);
+    let bar_screen = buffer_text(&draw_to(&mut app, 100, 30));
+    assert!(
+        bar_screen.contains("LINK") && bar_screen.contains("src/lib.rs:12"),
+        "{bar_screen}"
+    );
+
+    let same_link = app.on_mouse(MouseInput {
+        kind: MouseEventKind::Moved,
+        col: rect.x + 8,
+        row: rect.y,
+        mods: Mods::CTRL,
+        sgr_position: None,
+    });
+    assert_eq!(same_link, MouseOutcome::Unhandled);
+
+    // Releasing Ctrl clears the hover hint.
+    let clear = app.on_mouse(MouseInput {
+        kind: MouseEventKind::Moved,
+        col: rect.x + 8,
+        row: rect.y,
+        mods: Mods::NONE,
+        sgr_position: None,
+    });
+    assert_eq!(clear, MouseOutcome::Changed);
+    assert!(app.link_hover.is_none());
+}
+
+#[test]
+fn config_validates_file_link_action_and_opener() {
+    let dir = crate::test_support::TestDir::new("hctui-file-link-config");
+    let path = dir.join("config.toml");
+    std::fs::write(&path, "[ui]\nfile_link_action = \"external\"\n").unwrap();
+    let loaded = crate::config::load(&path);
+    assert!(
+        loaded
+            .diagnostics
+            .iter()
+            .any(|d| d.contains("ui.file_link_opener")),
+        "{:?}",
+        loaded.diagnostics
+    );
+
+    std::fs::write(
+        &path,
+        "[ui]\nfile_link_action = \"editor\"\nfile_link_opener = [\"code\", \"--goto\", \"{path}:{line}\"]\n",
+    )
+    .unwrap();
+    let ok = crate::config::load(&path);
+    assert!(ok.diagnostics.is_empty(), "{:?}", ok.diagnostics);
+    assert_eq!(ok.config.ui.file_link_action, FileLinkAction::Editor);
+    assert_eq!(ok.config.ui.file_link_opener.len(), 3);
+}
+
+#[tokio::test]
+async fn stale_preview_response_is_ignored_and_live_reload_updates_link_settings() {
+    let mut vt = hc_vt::Vt::new(80, 10, 1024);
+    vt.feed(b"open src/one.rs:1 and src/two.rs:2");
+    let PreviewHarness { mut app, .. } = app_for_pane("t1", "/work", vt);
+    draw_to(&mut app, 100, 30);
+    let rect = app.hit_map.panes[0].inner_rect;
+
+    ctrl_click(&mut app, rect.x + 7, rect.y);
+    let first_seq = app.file_preview.as_ref().unwrap().seq;
+    // Clicking a second file increments seq; a stale reply for first_seq is ignored.
+    press_key(&mut app, Key::Escape);
+    ctrl_click(&mut app, rect.x + 24, rect.y);
+    let second_seq = app.file_preview.as_ref().unwrap().seq;
+    assert_ne!(first_seq, second_seq);
+
+    app.on_file_preview_response(crate::app::file_preview_worker::ReadResponse {
+        seq: first_seq,
+        result: Ok(crate::app::file_preview_worker::LoadedPreview {
+            resolved_path: "/work/src/one.rs".into(),
+            home: None,
+            first_line: 1,
+            total_lines: 1,
+            lines: vec!["stale_content".into()],
+            truncated: false,
+        }),
+    });
+    assert!(
+        matches!(
+            app.file_preview.as_ref().unwrap().status,
+            crate::app::file_preview::FilePreviewStatus::Loading
+        ),
+        "stale reply must not overwrite the newer preview request"
+    );
+
+    // Live config reload updates file_link_action and file_link_opener.
+    let dir = crate::test_support::TestDir::new("hctui-file-link-reload");
+    let cfg = dir.join("config.toml");
+    std::fs::write(
+        &cfg,
+        "[ui]\nfile_link_action = \"external\"\nfile_link_opener = [\"zed\", \"{path}:{line}\"]\n",
+    )
+    .unwrap();
+    app.shell.local_config_path = cfg;
+    app.reload_config();
+    assert_eq!(app.shell.file_link_action, FileLinkAction::External);
+    assert_eq!(app.shell.file_link_opener, vec!["zed", "{path}:{line}"]);
+}

@@ -27,6 +27,7 @@ pub mod endpoint_sidebar_expanded;
 pub mod endpoint_sidebar_row;
 pub mod endpoints;
 pub(crate) mod extra_hits;
+pub(crate) mod file_preview;
 pub(crate) mod global_menu;
 pub(crate) mod help;
 pub(crate) mod lifecycle_banner;
@@ -98,9 +99,10 @@ mod worktree_render_tests;
 use std::path::PathBuf;
 
 use crate::config::{
-    AgentPanelSortConfig, AgentsSidebarConfig, LiveKeybindConfig, PaneBordersConfig, PopupBackdrop,
-    SidebarCollapsedModeConfig, SpaceIdentityMarkStyle, SpacesSidebarConfig, StatusIndicatorStyle,
-    TabBarPositionConfig, ToastDelivery, ToastHerdrPosition,
+    AgentPanelSortConfig, AgentsSidebarConfig, FileLinkAction, LiveKeybindConfig,
+    PaneBordersConfig, PopupBackdrop, SidebarCollapsedModeConfig, SpaceIdentityMarkStyle,
+    SpacesSidebarConfig, StatusIndicatorStyle, TabBarPositionConfig, ToastDelivery,
+    ToastHerdrPosition,
 };
 use palette::{Palette, ThemeRuntimeConfig};
 
@@ -133,6 +135,8 @@ pub struct ClientShellConfig {
     pub status_indicators: StatusIndicatorStyle,
     pub popup_backdrop: PopupBackdrop,
     pub popup_shadow: bool,
+    pub file_link_action: FileLinkAction,
+    pub file_link_opener: Vec<String>,
     pub theme_name: String,
     pub theme_runtime: ThemeRuntimeConfig,
     pub palette: Palette,
@@ -236,6 +240,8 @@ impl ClientShellConfig {
             status_indicators: ui.status_indicators,
             popup_backdrop: ui.popup_backdrop,
             popup_shadow: ui.popup_shadow,
+            file_link_action: ui.file_link_action,
+            file_link_opener: ui.file_link_opener.clone(),
             theme_name,
             theme_runtime,
             palette: resolved,

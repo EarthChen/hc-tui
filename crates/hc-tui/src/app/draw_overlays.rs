@@ -38,6 +38,7 @@ pub(super) fn render_overlays_and_cursor(
     // Source suppresses the mode bar while any overlay is open, including
     // the context menu — Navigate can be the mode underneath it.
     let mode_bar = if app.help
+        || app.file_preview.is_some()
         || app.dialog.is_some()
         || app.worktree.is_some()
         || app.menu.is_some()
@@ -70,6 +71,22 @@ pub(super) fn render_overlays_and_cursor(
             &app.live,
             &app.shell.palette,
         )
+        .or_else(|| {
+            if app.popup.is_none()
+                && app.peek.is_none()
+                && let Some(hover) = app.link_hover.as_ref()
+            {
+                crate::chrome::file_preview::render_link_hover_bar(
+                    buf,
+                    layout.pane_surface,
+                    &hover.label,
+                    hover.hint,
+                    &app.shell.palette,
+                )
+            } else {
+                None
+            }
+        })
     };
     if mode_bar == Some(layout.tab_bar) {
         app.hit_map.tabs.clear();
@@ -361,6 +378,11 @@ pub(super) fn render_overlays_and_cursor(
         if let (Some(modal), Some(rendered)) = (app.update_modal.as_mut(), rendered) {
             modal.render = rendered;
         }
+    }
+    // Quick Preview modal for clicked file links (hc-tui only).
+    if app.render_file_preview(buf) {
+        overlay_painted = true;
+        crate::app::notices::render(app, buf, area, card_offset);
     }
     // The machines popup dims everything painted so far, so a notice
     // raised while it is open is drawn again above it.

@@ -197,6 +197,7 @@ pub fn draw(app: &mut App, frame: &mut ratatui::Frame, now: Instant) {
         blinking: true,
     };
     let hide_cursor = app.help
+        || app.file_preview.is_some()
         || app.dialog.is_some()
         || app.worktree.is_some()
         || app.menu.is_some()
@@ -327,12 +328,13 @@ pub fn draw(app: &mut App, frame: &mut ratatui::Frame, now: Instant) {
         );
     }
     // A retained VT keeps its picture while its machine is away; the
-    // placeholder draws over it, so the host must show none.
-    app.graphics_frame = if super::notices::machine_placeholder_shows(app) {
-        Vec::new()
-    } else {
-        graphics_frame
-    };
+    // placeholder or file preview modal draws over it, so the host must show none.
+    app.graphics_frame =
+        if super::notices::machine_placeholder_shows(app) || app.file_preview.is_some() {
+            Vec::new()
+        } else {
+            graphics_frame
+        };
     let link_cells_before: Vec<(u16, u16, ratatui::buffer::Cell)> = frame_links
         .coords()
         .filter_map(|(x, y)| buf.cell((x, y)).map(|c| (x, y, c.clone())))
@@ -352,6 +354,7 @@ pub fn draw(app: &mut App, frame: &mut ratatui::Frame, now: Instant) {
         && app.mode == Mode::Navigate
         && !app.mobile_switcher_suspended;
     let fullscreen_modal = app.help
+        || app.file_preview.is_some()
         || app.dialog.is_some()
         || app.worktree.is_some()
         || app.navigator.is_some()

@@ -124,7 +124,7 @@ impl App {
                 return MouseOutcome::Forwarded;
             }
         }
-        if self.help {
+        if self.help || self.file_preview.is_some() {
             return MouseOutcome::Unhandled;
         }
         let Some(hit) = self
@@ -197,18 +197,23 @@ impl App {
             }
         }
         if is_link_activation_press(mouse)
-            && let Some(url) = self
+            && let Some(link) = self
                 .displayed_pane(&hit.pane_id)
                 .and_then(|p| p.vt_ref())
                 .and_then(|vt| {
-                    crate::hyperlinks::resolve_pane_url(
+                    crate::file_links::resolve_pane_link(
                         vt,
                         mouse.col.saturating_sub(hit.inner_rect.x),
                         mouse.row.saturating_sub(hit.inner_rect.y),
                     )
                 })
         {
-            self.open_resolved_url(&url);
+            match link {
+                crate::file_links::ResolvedLink::Web(url) => self.open_resolved_url(&url),
+                crate::file_links::ResolvedLink::File(file) => {
+                    self.activate_file_link(&hit.pane_id, file)
+                }
+            }
             return MouseOutcome::Changed;
         }
         match mouse.kind {

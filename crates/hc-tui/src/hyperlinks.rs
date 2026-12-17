@@ -133,20 +133,6 @@ fn unmatched_closer(text: &str, open: char, close: char) -> bool {
     closes > opens
 }
 
-/// Resolves the web URL under viewport `(col, row)` of `vt`:
-/// 1. An OSC 8 hyperlink attached to that cell (if it uses a safe web
-///    scheme; an explicit OSC 8 link with an unsupported scheme does not
-///    fall back to plain text).
-/// 2. Otherwise, a plain-text `http(s)://` URL on the soft-wrapped
-///    logical line covering `(col, row)`.
-pub(crate) fn resolve_pane_url(vt: &hc_vt::Vt, col: u16, row: u16) -> Option<String> {
-    if let Some(uri) = vt.hyperlink_at_viewport(col, row) {
-        return safe_web_url(&uri);
-    }
-    let (line, byte_idx) = vt.viewport_logical_line_at(col, row).ok()??;
-    url_at_byte(&line, byte_idx)
-}
-
 /// Opens a validated `http(s)` URL in the client host's default browser
 /// without blocking the TUI event loop or leaking stdio into the screen.
 pub(crate) fn open_url(raw: &str) -> Result<(), String> {

@@ -112,11 +112,54 @@ floating or popup terminals keep existing mouse-reporting forwarding.
 ## Hyperlinks
 
 OSC 8 hyperlinks emitted by pane and popup programs are forwarded to the host terminal so native
-terminal hover and click handling works (including over SSH). `Ctrl+Left-Click` (or `Super+Left-Click`)
-inside a pane or popup opens an `http://` or `https://` link under the cursor directly on the client
-host via `xdg-open` (Linux) or `open` (macOS), checking OSC 8 links first and falling back to
-plain-text `http(s)://` URLs (including soft-wrapped lines). If there is no link under the cursor,
-the click keeps its normal pane behavior.
+terminal hover and click handling works (including over SSH). Holding `Ctrl` (or `Super`) while
+moving the pointer over a recognized link shows a one-line target hint at the bottom of the pane
+area.
+
+`Ctrl+Left-Click` (or `Super+Left-Click`) inside a pane or popup activates the target under the
+cursor (checking OSC 8 links first and falling back to plain text across soft-wrapped lines):
+
+- **`http://` and `https://` URLs** open directly on the client host via `xdg-open` (Linux) or
+  `open` (macOS).
+- **File links (hc-tui only)** — OSC 8 `file://` URIs (empty authority or `localhost`) and
+  plain-text paths (`~/...`, `./...`, `../...`, `$PWD/...`, `$HOME/...`, `/...`, or relative
+  paths with `:line`, `:line:col`, `:start-end`, or `#Lstart[-Lend]` suffixes) — open in the
+  built-in read-only **Quick Preview** modal by default. File links are never passed to
+  `xdg-open` or `open`.
+
+If there is no link under the cursor, the click keeps its normal pane behavior.
+
+### File preview (hc-tui only)
+
+The preview modal fetches the file asynchronously from the clicked pane's machine through the
+core's `file.read` RPC (falling back to bounded `machine.exec`, or a local read only when
+connected to a local core's own machine), so remote machines and `--remote` sessions preview the
+remote file without copying it to the client host. Target lines and ranges (`:start-end`,
+`#Lstart-Lend`) auto-scroll into view and highlight in the gutter and body.
+
+| Keys | Action |
+|---|---|
+| `j`, `k`, `Up`, `Down`, wheel | Scroll vertically |
+| `PageUp`, `PageDown`, `Ctrl+U`, `Ctrl+D` | Page / half-page scroll |
+| `g`, `Home`, `G`, `End` | Top or bottom of loaded window |
+| `h`, `l`, `Left`, `Right`, `0` | Pan horizontally / reset column |
+| `/` | Search inside the preview (`Enter` confirms, `n` / `N` repeat, `Esc` clears) |
+| `e` | Open the file at the current/target line in an ephemeral `$EDITOR` popup on that machine |
+| `c` | Copy the resolved path (with `:line` / `:start-end` if present) via OSC 52 |
+| `o` | Run the configured `[ui] file_link_opener` command on the client host |
+| `Esc`, `q`, outside click | Close the preview modal |
+
+Configure file-link behaviour in `~/.config/herdr/config.toml` (reloaded live with `Ctrl+B Shift+R`):
+
+```toml
+[ui]
+file_link_action = "preview" # "preview" (default) | "editor" | "external"
+file_link_opener = ["code", "--goto", "{path}:{line}"] # optional; placeholders: {path}, {line}, {end_line}, {col}, {machine}
+```
+
+For files on remote machines (or under `--remote`), `file_link_opener` runs only when the template
+references `{machine}` (for example `["code", "--remote", "ssh-remote+{machine}", "--goto", "{path}:{line}"]`);
+otherwise `file_link_action = "external"` falls back to the preview modal.
 
 ## Alt shortcuts
 

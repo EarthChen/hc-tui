@@ -66,6 +66,8 @@ impl App {
                         // The copy search prompt or dialog consumed it.
                     } else if self.insert_worktree_text(&lossy) {
                         // The worktree overlay's focused editor consumed it.
+                    } else if self.insert_file_preview_text(&lossy) {
+                        // The file preview overlay consumed paste (search or swallow).
                     } else if self.help {
                         if self.help_state.search_focused && self.help_state.query.insert(&lossy) {
                             self.help_state.scroll = 0;
@@ -96,6 +98,8 @@ impl App {
                     // The copy search prompt or dialog consumed it.
                 } else if self.insert_worktree_text(&text) {
                     // The worktree overlay's focused editor consumed it.
+                } else if self.insert_file_preview_text(&text) {
+                    // The file preview overlay consumed IME text (search or swallow).
                 } else if self.help {
                     if self.help_state.search_focused && self.help_state.query.insert(&text) {
                         self.help_state.scroll = 0;
@@ -155,6 +159,7 @@ impl App {
             || key.input.action != hc_vt::Action::Press
             || self.mode != Mode::Normal
             || self.help
+            || self.file_preview.is_some()
             || self.dialog.is_some()
             || self.worktree.is_some()
             || self.navigator.is_some()
