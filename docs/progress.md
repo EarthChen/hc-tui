@@ -810,3 +810,38 @@
   probe.
 - Gates: fmt, all-target clippy with denied warnings and the full suite
   pass on every commit.
+
+## Inline images cropped around overlays (branch feat/kitty-occlusion)
+
+- Popups, peeks, persistent floats including their drop shadow, menus,
+  dialogs, help, settings, the update modal, the machines popup, the
+  mobile switcher, notices, copy feedback, the mode bar, the link-hover
+  bar, selections, copy search highlights and the copy cursor now
+  occlude the kitty images behind them, ported from herdr
+  `kitty_graphics/surface.rs`. Each placement splits at cell boundaries
+  into the rectangles no overlay touches; pieces are placed separately
+  with matching source crops. Past 32 extra crop pieces in one frame,
+  every touched image hides whole while untouched ones stay. Cropping
+  and restoring reuse the upload — an occlusion change never
+  retransmits pixels. The file preview modal starts herdr's popup
+  scope: its own image is not cropped by the modal, while overlays
+  painted above it crop it like any other image.
+- The drop shadow is occluded as two separate strips (right column,
+  bottom row) rather than one bounding rectangle, because the bounding
+  rect would also cover the unshadowed cells beside the top-right corner
+  and left of the bottom-left corner. herdr has no shadow at all, so
+  this part has no reference behavior.
+- The machine placeholder and the file preview keep dropping the pane
+  frame entirely: while either shows, no pane should draw at all, so
+  cropping would be wasted work.
+- Tests: unit tests cover piece splitting, strict corner touching,
+  empty cover rects, the overlay-content popup scope and both budget
+  outcomes (per-placement and frame-wide); host tests cover cropping
+  without re-upload, restore, full-cover hides and the exceeded budget;
+  integration tests prove a popup crops the image behind it, the drop
+  shadow occludes strictly more cells than the bare frame, scrolling
+  under an open popup keeps the crop without uploading, an unchanged
+  frame emits nothing and closing the popup restores the image without
+  a new upload.
+- Gates: fmt, all-target clippy with denied warnings and the full suite
+  pass on every commit (9074eea, merged with docs in 57a0d22).
