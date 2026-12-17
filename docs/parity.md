@@ -582,12 +582,15 @@ multi-machine chronology claim.
 These are measured behavioral differences, not bugs waived by annotation.
 Everything else on the compared surfaces still diffs normally.
 
-- **Kitty graphics are off by default.** herdr 0.9.5 shows inline images by default; hc-tui shows them only with
-  `terminal.kitty_graphics = true` (or the legacy `experimental.kitty_graphics`). The first version does not hide
-  images behind popups or floating panes, so a default-on setting would draw them over modals. It does not set
-  `TERM_PROGRAM` for panes, which `hc` owns, and it has no host probe: herdr 0.9.5 has none either. Without the
-  setting a pane's VT now stores no images and answers image queries as unsupported; before, it answered `OK` and
-  drew nothing. See [runtime](runtime.md#inline-images-kitty-graphics).
+- **Kitty graphics are off by default and host-probed.** herdr 0.9.5 shows inline images by default and probes
+  nothing: whenever its setting is on it always emits image commands at the host. hc-tui shows them only with
+  `terminal.kitty_graphics = true` (or the legacy `experimental.kitty_graphics`) **and** a positive host probe —
+  hc-tui asks the host for support at startup (`ESC_Gi=31,s=1,v=1,a=q,t=d,f=24;AAAA ESC\` before the primary-DA
+  canary) and emits nothing before a positive answer or after a negative one, a probe herdr does not have. The
+  first version does not hide images behind popups or floating panes, so a default-on setting would draw them over
+  modals. It does not set `TERM_PROGRAM` for panes, which `hc` owns. Without the setting or without host support a
+  pane's VT now stores no images and answers image queries as unsupported; before, it answered `OK` and drew
+  nothing. See [runtime](runtime.md#inline-images-kitty-graphics).
 
 - **Mobile placeholder row.** The active-machine banner (herdr
   `endpoint_notices.rs`) and the "Select a connected machine." placeholder

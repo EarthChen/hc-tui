@@ -8,11 +8,28 @@ All notable changes to hc-tui are documented here. The format follows
 
 ### Added
 
+- hc-tui probes the host terminal for kitty graphics support at startup: an APC
+  `ESC_Gi=31,s=1,v=1,a=q,t=d,f=24;AAAA ESC\` probe goes out right before the
+  primary-DA canary of the capability query, and inline images reach the host
+  only after its `ESC_Gi=31;OK ESC\` answer. Without support (or before the
+  reply) no image bytes are ever emitted, and with `[terminal] kitty_graphics = true`
+  a one-time `Images unavailable` notice explains why images stay hidden. Pane
+  programs see the same verdict: a positive probe starts advertising image
+  support on panes already open, and a negative or unanswered probe leaves
+  them answering as terminals without image support.
 - hc-tui only: external programs can focus a terminal, space/tab, or 1-based sidebar agent by writing a `schema: 1` request with a unique `id` to the connected core's `hc-tui-focus` document (`doc.set`, e.g. `{"schema": 1, "id": "req-1", "target": {"terminal": "t7"}}`, `{"space": "acme-shop", "tab": "tests"}`, or `{"index": 3}`) (#157):
   - `hc-tui` watches `hc-tui-focus` on the connected core only (`machine: None`), stays strictly read-only on it, and moves all connected viewers silently.
   - Startup documents and core changes are recorded as baselines without moving focus, `last_applied_id` survives reconnects, and requests are dropped while `keyboard_locked`, outside Normal mode, during an armed prefix chord, or while an overlay/modal is open.
 - hc-tui only: a `status_message` token for `[ui.sidebar.agents]` rows shows the agent's reported status message, for example `2 shells still running`, or the task title while Claude Code works. It is placed and styled like `agent` and `terminal_title`, drops out when there is no message, and shows one line of plain text: the first line with a visible character, with escape sequences (7-bit and 8-bit) and control characters removed. Only the first 4 KiB of a message is read.
 - hc-tui only: `[ui] agent_row_status_message = true` adds that token after the app name on the default agent rows. Custom `[ui.sidebar.agents]` rows are not changed and show the message through the token. With `compact_sidebar` it ends the single-line row.
+
+### Fixed
+
+- A graphics probe reply with extra control keys (for example
+  `ESC_Gi=31,s=1,v=1;OK`) now parses as the answer instead of being dropped.
+- Quick Preview's raster image rendering is gated on the host graphics probe
+  like pane images, and a probe that resolves negative releases image memory
+  the pane VTs held for it.
 
 ## 0.1.46 — 2026-12-18
 
