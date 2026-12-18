@@ -1,68 +1,58 @@
-# hc-tui
+<div align="center">
 
-An unofficial terminal UI for [herdr-core](https://github.com/herdrdev/herdr-core) (`hc`). Use it if you work in a
-terminal or on a machine with no desktop, and want the Herdr TUI on top of `hc` for coding agents like Claude Code,
-Codex, Gemini, Cursor, Devin, OpenCode, and Antigravity.
+<img src="docs/images/logo.svg" width="68" height="68" alt="hc-tui logo" />
 
-![hc-tui with a sidebar of projects and agents, and three panes](docs/images/hc-tui.png)
+<h1>hc-tui</h1>
 
-## Features
+<p>
+  <strong>An unofficial terminal UI for coding agents on <a href="https://github.com/herdrdev/herdr-core">herdr-core</a> (<code>hc</code>).</strong><br/>
+  Run Claude Code, Codex, Gemini, Cursor, Devin, OpenCode, and Antigravity locally, on headless servers, or over plain SSH.
+</p>
 
-- **Spaces, agents & expandable sidebar trees.** Track live agent status (`blocked`, `done`, `working`, `◌ waiting`,
-  `idle`) across local and remote machines in one sidebar. Spaces and tabs come from the same `herdr-app` document the
-  desktop app uses. Enable `[ui] workspace_tab_rows = true` *(hc-tui only)* to list each workspace's tabs and
-  multi-agent rows right under it in the expanded sidebar with click-to-focus.
-- **Clickable file links & built-in Quick Preview *(hc-tui only)*.** `Ctrl+Click` (or `Super+Click`) OSC 8 `file://`
-  URIs or plain-text file paths (`src/app.rs:42-60`, `sandbox:/...`, bare filenames, even across soft-wrapped lines) in
-  any local or remote pane, with a zero-overhead `Ctrl+Hover` hint bar:
-  - **Code & text:** async cross-machine read (`file.read` / `machine.exec`), target line/range highlighting, `/`
-    in-preview search (`n`/`N`), `c` OSC 52 path copy, `e` `$EDITOR` at line in an ephemeral popup on that machine, and
-    `o` for a custom `[ui] file_link_opener`.
-  - **Images:** `.png`, `.jpg`, `.gif`, `.webp`, and `.bmp` rendered locally or streamed from remote machines —
-    full-resolution Kitty graphics when `[terminal] kitty_graphics = true`, with a 24-bit TrueColor half-block fallback
-    otherwise.
-  - **Audio:** `.mp3`, `.wav`, `.ogg`, and `.flac` decoded in pure Rust (`symphonia`, zero C dependencies) with a live
-    waveform, clickable progress bar, `Space` play/pause, `←`/`→` seek (±5s / `Shift` ±15s), `r` replay, and chunked
-    remote transfer.
-- **Inline Kitty graphics in panes.** Set `[terminal] kitty_graphics = true` to display `kitten icat` and
-  agent-generated images inside tiled panes (local and remote), with zlib compression, SHA-256 content deduplication, a
-  bounded 64 MiB off-screen LRU cache, and smooth trackpad scrolling.
-- **Git branches, ahead/behind & worktrees.** Even on official `hc`, the sidebar displays each workspace's Git branch,
-  upstream ahead/behind counts (`↑N ↓M`), and groups linked worktrees under their main checkout. Built-in **New**,
-  **Open**, and **Delete worktree** overlays run directly on the workspace's machine (local or remote) with dirty and
-  unpushed-submodule safety checks.
-- **Multi-machine & SSH workflow.** Works locally or over plain SSH (`hc-tui --remote host-a`); terminals keep running
-  on the server when you detach. Press `Ctrl+B m` *(hc-tui only)* to open the machines popup with live state
-  (`! needs login`, `· unreachable`), run `hc machine login` in a full-width popup (including Tailscale SSH check mode),
-  or press `n` to start a new workspace on any online machine. Over SSH or in a remote pane, `Ctrl+V` uploads a local
-  clipboard image to the agent's machine (`Ctrl+Shift+V` stays text paste).
-- **Tabs, splits, floats & Peek.** Tabs, split panes, zoom, `Ctrl+G` keyboard lock, layered popups with dimmed backdrop
-  and shadow, a persistent per-tab floating terminal (bind `Alt+F` — see [docs/keys.md](docs/keys.md)), and
-  observe-only agent Peek from the agents panel.
-- **Selection, copy mode & Herdr config carry-over.** Drag to select and auto-copy via OSC 52 (`Shift+Left-Drag`
-  selects even inside mouse-reporting TUIs), or press `Ctrl+B [` for vi-style copy mode across scrollback. Your existing
-  `~/.config/herdr/config.toml` (theme, key bindings, sidebar layout) carries over and reloads live with
-  `Ctrl+B Shift+R`.
-- **In-client upgrades & agent skill.** Startup release check (cached 24h; opt out with `update.version_check = false`
-  or `HC_TUI_NO_UPDATE_CHECK=1`), `hc-tui --upgrade`, and `Ctrl+B u` release notes + in-place upgrade/restart (safely
-  refusing mise/Nix/cargo/dev builds with their native command). Coding agents can read `hc-tui --skill` directly.
+<p>
+  <a href="https://github.com/followcat/hc-tui/releases/latest"><img src="https://img.shields.io/github/v/release/followcat/hc-tui?style=flat-square&color=89b4fa&labelColor=1e1e2e" alt="Latest release" /></a>
+  <a href="https://github.com/followcat/hc-tui/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/followcat/hc-tui/ci.yml?branch=main&style=flat-square&label=CI&color=a6e3a1&labelColor=1e1e2e" alt="CI status" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-cba6f7?style=flat-square&labelColor=1e1e2e" alt="Apache-2.0 License" /></a>
+  <a href="#install"><img src="https://img.shields.io/badge/platforms-Linux%20%7C%20macOS-94e2d5?style=flat-square&labelColor=1e1e2e" alt="Linux and macOS" /></a>
+  <a href="https://followcat.github.io/hc-tui/"><img src="https://img.shields.io/badge/website-followcat.github.io%2Fhc--tui-f9e2af?style=flat-square&labelColor=1e1e2e" alt="Website" /></a>
+</p>
 
-Agents can also show `◌ waiting`: their own turn is quiet, but work they started is still running — a background `-c`
-shell under the agent's process tree, or, for Claude Code, a `shell` status in its own session file (with automatic 30s
-retry for remote machines after outages). The check runs through the core (`machine.exec`, `file.read`) and never
-changes the agent's reported status, marks anything seen, or raises a notification.
+<p>
+  <a href="https://followcat.github.io/hc-tui/">Website</a> &nbsp;&middot;&nbsp;
+  <a href="#in-action">Demos</a> &nbsp;&middot;&nbsp;
+  <a href="#install">Install</a> &nbsp;&middot;&nbsp;
+  <a href="#features">Features</a> &nbsp;&middot;&nbsp;
+  <a href="#usage">Usage &amp; Keys</a> &nbsp;&middot;&nbsp;
+  <a href="#compatibility">Compatibility</a> &nbsp;&middot;&nbsp;
+  <a href="#docs">Docs</a>
+</p>
 
-| Quick Preview (`Ctrl+Click` code, images & audio) | Sidebar tab trees, Git worktrees & Machines (`Ctrl+B m`) |
-|---|---|
-| ![Quick Preview demo showing Ctrl+Click code search, PNG preview, and pure-Rust audio waveform playback](docs/images/quick-preview.gif) | ![Sidebar workspace tab trees, linked Git worktrees, Open Worktree modal, and Machines popup](docs/images/worktrees-tabs.gif) |
+<br/>
 
-| Mouse selection | Settings |
-|---|---|
-| ![Text selected with the mouse in a pane](docs/images/selection.png) | ![The settings overlay with its list of themes](docs/images/settings.png) |
+<img src="docs/images/hc-tui.png" alt="hc-tui with a sidebar of spaces and agents alongside three split terminal panes" width="100%" />
 
-| Key bindings | A floating shell |
-|---|---|
-| ![The searchable key bindings overlay](docs/images/keybinds.png) | ![A floating shell popup over the workspace](docs/images/popup.png) |
+<sub>Live sidebar of local &amp; remote spaces, Git branches, and coding agents beside a multi-pane workspace — sharing spaces and tabs with Herdr.</sub>
+
+</div>
+
+---
+
+## In action
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="docs/images/quick-preview.gif" alt="Quick Preview demo showing Ctrl+Click code search, PNG preview, and pure-Rust audio waveform playback" width="100%" />
+      <p align="center"><strong>Quick Preview (<code>Ctrl+Click</code>)</strong> <em>(hc-tui only)</em><br/><sub>Inspect code with line highlight &amp; <code>/</code> search, inline images (Kitty or 24-bit half-block), and pure-Rust audio playback locally or over SSH.</sub></p>
+    </td>
+    <td width="50%" valign="top">
+      <img src="docs/images/worktrees-tabs.gif" alt="Sidebar workspace tab trees, linked Git worktrees, Open Worktree modal, and Machines popup" width="100%" />
+      <p align="center"><strong>Tab Trees, Worktrees &amp; Machines (<code>Ctrl+B m</code>)</strong><br/><sub>Click tabs &amp; multi-agent rows in the sidebar, filter Git worktrees, and log in or spawn workspaces across remote machines.</sub></p>
+    </td>
+  </tr>
+</table>
+
+---
 
 ## Install
 
@@ -70,34 +60,176 @@ changes the agent's reported status, marks anything seen, or raises a notificati
 curl -fsSL https://followcat.github.io/hc-tui/install.sh | sh
 ```
 
-This installs hc-tui and, when it's missing, the `hc` core it talks to. hc-tui goes into `~/.local/bin`, without sudo,
-after verifying against the release's `sha256sums.txt`. Static Linux builds (`x86_64` and `aarch64`) and macOS builds
-(`arm64` and Intel) are published on every release.
+Installs `hc-tui` into `~/.local/bin` without `sudo`, verifies the archive against the release's `sha256sums.txt`, and installs official `hc` if it isn't already present.
 
-With [mise](https://mise.jdx.dev/):
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <strong>With <a href="https://mise.jdx.dev/">mise</a></strong>
+      <pre lang="sh"><code>mise use -g github:followcat/hc-tui</code></pre>
+      <sub>Bump later with <code>mise upgrade --bump github:followcat/hc-tui</code>.</sub>
+    </td>
+    <td width="50%" valign="top">
+      <strong>Upgrade an existing install</strong>
+      <pre lang="sh"><code>hc-tui --upgrade</code></pre>
+      <sub>Or press <code>Ctrl+B u</code> inside hc-tui to read release notes &amp; restart in place.</sub>
+    </td>
+  </tr>
+</table>
+
+| Platform | Target | Status |
+|---|---|---|
+| **Linux x86_64** | `x86_64-unknown-linux-musl` | Static binary &middot; daily driver |
+| **Linux aarch64** | `aarch64-unknown-linux-musl` | Static binary &middot; CI verified |
+| **macOS arm64** | `aarch64-apple-darwin` | CI verified &middot; live-tested on Apple Silicon with official `hc` |
+| **macOS Intel** | `x86_64-apple-darwin` | CI verified (not yet tried on Intel Mac hardware) |
+
+<details>
+<summary>Pin a version, customize install directory, or skip installing <code>hc</code></summary>
 
 ```sh
-mise use -g github:followcat/hc-tui
+curl -fsSL https://followcat.github.io/hc-tui/install.sh \
+  | HC_TUI_VERSION=v0.1.45 HC_TUI_INSTALL_DIR=~/.local/bin HC_TUI_SKIP_CORE=1 sh
 ```
 
-To pin a version, skip the core install, upgrade, or uninstall, see [docs/install.md](docs/install.md).
+See [docs/install.md](docs/install.md) for checksum tools, package-manager safeguards, and uninstall instructions.
+
+</details>
+
+---
+
+## Features
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <h3>Clickable File Links &amp; Quick Preview</h3>
+      <p><em>(hc-tui only)</em> Hover with <code>Ctrl</code> (or <code>Super</code>) over OSC 8 <code>file://</code> links or plain paths (<code>src/app.rs:42-60</code>, <code>#L10-L25</code>, <code>sandbox:/...</code>, bare filenames, even soft-wrapped lines) for a live hint bar; <code>Ctrl+Click</code> opens an in-terminal preview across local or remote hosts:</p>
+      <ul>
+        <li><strong>Code &amp; text:</strong> async <code>file.read</code> / <code>machine.exec</code>, range highlighting, <code>/</code> search (<code>n</code>/<code>N</code>), <code>c</code> OSC 52 copy, <code>e</code> ephemeral <code>$EDITOR</code> on that host, and <code>o</code> custom <code>[ui] file_link_opener</code>.</li>
+        <li><strong>Images:</strong> <code>.png</code>, <code>.jpg</code>, <code>.gif</code>, <code>.webp</code>, <code>.bmp</code> via full-res Kitty graphics or 24-bit TrueColor half-block fallback.</li>
+        <li><strong>Audio:</strong> <code>.mp3</code>, <code>.wav</code>, <code>.ogg</code>, <code>.flac</code> decoded in pure Rust (<code>symphonia</code>, zero C deps) with waveform, clickable seek bar, <code>Space</code> play/pause, <code>←</code>/<code>→</code> seek, and chunked remote transfer.</li>
+      </ul>
+    </td>
+    <td width="50%" valign="top">
+      <h3>Spaces, Tab Trees &amp; 24 Agent Profiles</h3>
+      <p>Track live agent status across local and remote machines in one sidebar, reading spaces and tabs from the same read-only <code>herdr-app</code> document the desktop app uses.</p>
+      <ul>
+        <li><strong>Expandable sidebar trees:</strong> set <code>[ui] workspace_tab_rows = true</code> <em>(hc-tui only)</em> to list tabs and multi-agent rows directly beneath each workspace with click-to-focus.</li>
+        <li><strong>Status authority:</strong> <code>hc</code> owns status (OSC 7501 on official <code>hc</code>; screen-read + OSC 7501 on the fork); <code>hc-tui</code> never scrapes terminal screens itself.</li>
+        <li><strong><code>◌ waiting</code> overlay:</strong> detects background <code>-c</code> shells (<code>machine.exec</code>) or Claude Code <code>status = "shell"</code> (<code>file.read</code>, 30s remote retry) without mutating core state or notifications.</li>
+      </ul>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <h3>Inline Kitty Graphics in Panes</h3>
+      <p>Set <code>[terminal] kitty_graphics = true</code> to display <code>kitten icat</code> and agent-generated pictures right inside local or remote tiled panes on Kitty-compatible terminals (Ghostty, kitty).</p>
+      <ul>
+        <li>Automatic zlib upload compression (<code>o=z</code>) and SHA-256 content deduplication.</li>
+        <li>Bounded 64 MiB / 16-image off-screen LRU cache so scrolling back avoids retransmitting pixels.</li>
+        <li>Linear-time synchronized output (<code>?2026</code>) and bounded mouse/wheel batching keep trackpad scrolling responsive.</li>
+      </ul>
+    </td>
+    <td width="50%" valign="top">
+      <h3>Git Worktrees &amp; Multi-Machine SSH</h3>
+      <p>Run parallel agents in isolated checkouts and across SSH servers with zero extra wrappers.</p>
+      <ul>
+        <li><strong>Git metadata &amp; worktrees:</strong> live branch, upstream ahead/behind (<code>↑N ↓M</code>), nested linked worktrees, and built-in <strong>New</strong>, <strong>Open</strong>, and safe <strong>Delete</strong> overlays (checking dirty files &amp; unpushed submodules) — even on official <code>hc</code>.</li>
+        <li><strong>Machines popup (<code>Ctrl+B m</code>):</strong> <em>(hc-tui only)</em> live states (<code>! needs login</code>, <code>· unreachable</code>), full-width <code>hc machine login</code> popup (great for Tailscale SSH check mode), and <code>n</code> for new workspace.</li>
+        <li><strong>Remote SSH &amp; <code>Ctrl+V</code> image paste:</strong> reuses <code>~/.ssh/config</code>, keys, and a shared 10m OpenSSH control socket; <code>Ctrl+V</code> uploads local clipboard images via <code>put_chunks</code> (<code>Ctrl+Shift+V</code> stays text paste).</li>
+      </ul>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <h3>Splits, Floats, Peek &amp; Selection</h3>
+      <ul>
+        <li>Tabs, vertical/horizontal splits, pane zoom, and <code>Ctrl+G</code> keyboard lock.</li>
+        <li>Persistent per-tab floating terminal (bind <code>Alt+F</code>) with dimmed backdrop, gutter, and drop shadow; observe-only <strong>Agent Peek</strong> from the agents panel.</li>
+        <li>Mouse drag auto-copies via OSC 52 (<code>Shift+Drag</code> bypasses mouse-reporting TUIs), plus vi-style copy mode (<code>Ctrl+B [</code>) across scrollback.</li>
+      </ul>
+    </td>
+    <td width="50%" valign="top">
+      <h3>Herdr Config, Updates &amp; Agent Skill</h3>
+      <ul>
+        <li>Carries over <code>~/.config/herdr/config.toml</code> (themes, prefix, bindings, sidebar layout) and reloads live with <code>Ctrl+B Shift+R</code>; Settings (<code>Ctrl+B s</code>) writes cleanly back.</li>
+        <li>24h-cached startup release check (opt out via <code>update.version_check = false</code> or <code>HC_TUI_NO_UPDATE_CHECK=1</code>), <code>--upgrade</code>, and <code>Ctrl+B u</code> in-place restart (safely refusing mise/Nix/cargo/dev builds).</li>
+        <li>Built-in <code>hc-tui --skill</code> manual for coding agents.</li>
+      </ul>
+    </td>
+  </tr>
+</table>
+
+### Agent status priority
+
+| Priority | State | Meaning |
+|---:|---|---|
+| 1 | **`blocked`** | Agent needs user input or tool approval |
+| 2 | **`done`** | Unseen completed turn |
+| 3 | **`working`** | Active turn in progress |
+| 4 | **`◌ waiting`** | Quiet turn (`idle`), but background work started by the agent is still running |
+| 5 | **`idle`** | Ready for the next prompt |
+
+### Workflow gallery
+
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <img src="docs/images/selection.png" alt="Mouse selection in hc-tui" width="100%" /><br/>
+      <sub><strong>Mouse selection (OSC 52)</strong> &middot; hold <code>Shift+Drag</code> inside mouse apps</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="docs/images/settings.png" alt="Settings overlay with themes" width="100%" /><br/>
+      <sub><strong>Settings (<code>Ctrl+B s</code>)</strong> &middot; Herdr themes, indicators &amp; sounds</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <img src="docs/images/keybinds.png" alt="Searchable key bindings overlay" width="100%" /><br/>
+      <sub><strong>Key bindings (<code>Ctrl+B ?</code>)</strong> &middot; live searchable binding table</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="docs/images/popup.png" alt="Layered floating shell popup" width="100%" /><br/>
+      <sub><strong>Floating shell chrome</strong> &middot; dimmed backdrop, gutter &amp; shadow</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <img src="docs/images/alt-arrows.gif" alt="Switching tabs and agents with Alt+Arrows" width="100%" /><br/>
+      <sub><strong>Prefix-free navigation</strong> &middot; optional <code>Alt+Arrows</code> across tabs &amp; agents</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="docs/images/alt-f.gif" alt="Toggling persistent floating shell with Alt+F" width="100%" /><br/>
+      <sub><strong>Persistent float (<code>Alt+F</code>)</strong> &middot; stays running per tab in the background</sub>
+    </td>
+  </tr>
+</table>
+
+<div align="center">
+  <img src="docs/images/peek.gif" alt="Opening an agent Peek from the agents panel, typing, and closing it" width="76%" /><br/>
+  <sub><strong>Agent Peek</strong> &middot; inspect a running agent in an observe-only overlay from the agents panel without changing layout</sub>
+</div>
+
+---
 
 ## Usage
 
 ```sh
-hc-tui                                  # the default session
+hc-tui                                  # default local session (auto-starts hc)
 hc-tui --session work
-hc-tui --remote host-a --session work   # over SSH
+hc-tui --remote host-a --session work   # attach over plain SSH
 hc-tui --skill                          # print the coding-agent manual
 ```
 
-Coding agents that run in an hc terminal can read `hc-tui --skill` for how the person sees their terminals. To install
-it as a skill, copy [`skills/hc-tui`](skills/hc-tui/SKILL.md) into your agent's skills folder.
+> [!TIP]
+> Coding agents running inside an `hc` terminal can read `hc-tui --skill` to understand how you view workspaces, panes, and status markers. To install it as a skill, copy [`skills/hc-tui`](skills/hc-tui/SKILL.md) into your agent's skills directory.
 
-hc-tui starts the `hc` core itself when nothing answers on the session socket. `Ctrl+B q` detaches and leaves the core
-and your terminals running; run `hc-tui` again to reattach.
+`hc-tui` starts a local `hc` core automatically when nothing answers on the session socket. Detach with `Ctrl+B q` and your core and terminals keep running; run `hc-tui` again to reattach.
 
-The prefix is `Ctrl+B`, as in Herdr:
+### Essential keys
+
+Default prefix is `Ctrl+B` (custom bindings in `~/.config/herdr/config.toml` override these defaults):
 
 | Keys | Action |
 |---|---|
@@ -105,59 +237,50 @@ The prefix is `Ctrl+B`, as in Herdr:
 | `Ctrl+B c` | New tab |
 | `Ctrl+B v`, `Ctrl+B -` | Split right, split down |
 | `Ctrl+B h/j/k/l` | Move focus between panes |
-| `Ctrl+B z` | Zoom or unzoom the pane |
-| `Ctrl+B b` | Show or hide the sidebar |
-| `Ctrl+B [` | Copy mode (vi scrollback & OSC 52 yank) |
+| `Ctrl+B z` | Zoom or unzoom pane |
+| `Ctrl+B b` | Show or hide sidebar |
+| `Ctrl+B [` | Copy mode (vi scrollback &amp; OSC 52 yank) |
 | `Ctrl+B m` | Machines popup (`Enter` log in, `n` new workspace) *(hc-tui only)* |
 | `Ctrl+B s` | Open Settings (theme, indicators, notifications) |
-| `Ctrl+B u` | Release notes & in-client upgrade |
+| `Ctrl+B u` | Release notes &amp; in-client upgrade |
 | `Ctrl+B ?` | Search active key bindings |
-| `Ctrl+B q` | Detach (the core and your terminals keep running) |
+| `Ctrl+B q` | Detach (`hc` and terminals keep running) |
 | `Ctrl+G` | Lock / unlock keyboard shortcuts |
 | `Ctrl+Click` / `Shift+Drag` | Quick Preview file/image/audio link / select over mouse apps |
 
-If you've changed these in your Herdr config, your bindings apply instead.
-
-### Alt shortcuts
-
-With a few lines in your Herdr config, you can switch without the prefix and open a floating shell. They aren't bound
-by default: [docs/keys.md](docs/keys.md#alt-shortcuts) has the config to copy.
+<details>
+<summary>Optional prefix-free <code>Alt</code> shortcuts (copyable config in <a href="docs/keys.md#alt-shortcuts">docs/keys.md</a>)</summary>
 
 | Keys | Action |
 |---|---|
 | `Alt+Left`, `Alt+Right` | Previous or next tab |
-| `Alt+Up`, `Alt+Down` | Previous or next agent, across tabs, workspaces and machines |
-| `Alt+F` | A floating shell over the current tab |
+| `Alt+Up`, `Alt+Down` | Previous or next agent across tabs, workspaces, and machines |
+| `Alt+F` | Toggle a persistent floating shell over the current tab |
 
-| Switching with `Alt` and the arrow keys | A floating shell with `Alt+F` |
-|---|---|
-| ![Switching tabs and agents with Alt and the arrow keys](docs/images/alt-arrows.gif) | ![A floating shell opened with Alt+F](docs/images/alt-f.gif) |
+</details>
 
-![Opening an agent Peek from the agents panel, typing, and closing it](docs/images/peek.gif)
+---
 
-## Status
+## Compatibility
 
-hc-tui runs on both official `hc` and the fork, and CI builds a pinned herdr-core from source to drive the real UI
-against it.
+`hc-tui` discovers capabilities per core from `hello.result.features`, so one sidebar can mix official and fork machines cleanly. CI builds a pinned `herdr-core` from source and drives the real UI against it.
 
-Official `hc` **0.1.23** is the tested build; older 0.1.x cores keep working, with each missing capability switched off.
-The [followcat/herdr-core](https://github.com/followcat/herdr-core) fork publishes extra facts (screen-read status,
-hostname details, completion ordinals); its client contract is
-[docs/fork-features.md](https://github.com/followcat/herdr-core/blob/v0.1.22-followcat.1/docs/fork-features.md).
+| Capability | Official `hc` (`0.1.23` tested, `0.1.18+`) | [followcat/herdr-core](https://github.com/followcat/herdr-core) fork |
+|---|---|---|
+| Protocol gen 1, tabs, splits, floats | Supported | Supported |
+| Chunked image paste (`put_chunks`) | `0.1.21+` (single `terminal.put` on older) | Advertised |
+| Agent status | OSC 7501 reporters | Screen-read + OSC 7501 |
+| Git branch, `↑N ↓M` &amp; worktrees | Probed via `machine.exec` (`git`) | Advertised |
+| OS hostname &amp; completion ordinals | Graceful fallback | Advertised ([contract](https://github.com/followcat/herdr-core/blob/v0.1.22-followcat.1/docs/fork-features.md)) |
 
-On official `hc`, agents show a status when they report it via OSC 7501, and hc-tui probes each workspace's Git branch,
-upstream ahead/behind counts (`↑N ↓M`), and linked worktrees itself via `machine.exec`. See
-[Core compatibility](docs/compatibility.md).
+> [!NOTE]
+> `hc-tui` stays a plain, general-purpose terminal client for `hc`. Multi-agent coordination with a cast/ledger layer is developed separately in [backlot](https://followcat.github.io/backlot/).
 
-Linux (`x86_64`/`aarch64` static `musl`) and macOS (`arm64`/`x86_64`) builds pass CI; macOS `arm64` has been tried live
-against official `hc` 0.1.23 (Intel macOS is CI-tested only).
-
-hc-tui stays a plain terminal client for `hc`. Multi-agent coordination is built as a separate project.
+---
 
 ## Build from source
 
-You need stable Rust (edition 2024) and Zig **0.16.0** on `PATH`, or set `ZIG=`. Zig builds `libghostty-vt` from the
-pinned `vendor/ghostty` submodule.
+Requires stable **Rust (edition 2024)** and **Zig 0.16.0** on `PATH` (or `ZIG=`). Zig compiles `libghostty-vt` from the pinned `vendor/ghostty` submodule.
 
 ```sh
 git clone --recursive https://github.com/followcat/hc-tui
@@ -166,27 +289,23 @@ cargo build --release -p hc-tui
 ./target/release/hc-tui --help
 ```
 
-To run the tests: `git submodule update --init --depth 1`, then `cargo test`.
+To run the test suite: `git submodule update --init --depth 1`, then `cargo test`.
 
-## Contributing
-
-See [CONTRIBUTING.md](CONTRIBUTING.md): what belongs in hc-tui, and one purpose per pull request. Open an issue before
-a large pull request.
+---
 
 ## Docs
 
-- [Install, upgrade, uninstall](docs/install.md)
-- [Keys, Quick Preview & Alt shortcuts](docs/keys.md)
-- [Sidebar data & presentation](docs/sidebar.md)
-- [Shared structure & layout](docs/layout.md)
-- [Remote use over SSH](docs/remote.md)
-- [Core compatibility](docs/compatibility.md)
-- [Runtime behaviour & Kitty graphics](docs/runtime.md)
-- [Troubleshooting](docs/troubleshooting.md)
+| Guides | Architecture &amp; Contributing |
+|---|---|
+| [Install, upgrade &amp; uninstall](docs/install.md) | [Contributing guidelines](CONTRIBUTING.md) |
+| [Keys, Quick Preview &amp; Alt shortcuts](docs/keys.md) | [Requirements](docs/requirements.md) &amp; [Plan](docs/plan.md) |
+| [Sidebar data &amp; presentation](docs/sidebar.md) | [Progress log](docs/progress.md) |
+| [Shared structure &amp; layout](docs/layout.md) | [Parity with Herdr](docs/parity.md) &amp; [Parity harness](scripts/parity/README.md) |
+| [Remote use over SSH](docs/remote.md) | [Core compatibility matrix](docs/compatibility.md) |
+| [Runtime behaviour &amp; Kitty graphics](docs/runtime.md) | [Troubleshooting](docs/troubleshooting.md) |
 
-For development: [requirements](docs/requirements.md), [plan](docs/plan.md), [progress](docs/progress.md),
-[parity with Herdr](docs/parity.md) and the [parity harness](scripts/parity/README.md).
+---
 
 ## License
 
-[Apache License 2.0](LICENSE). Not affiliated with or endorsed by the Herdr project.
+Licensed under the [Apache License 2.0](LICENSE). `hc-tui` is an independent project and is not affiliated with or endorsed by the Herdr project.
