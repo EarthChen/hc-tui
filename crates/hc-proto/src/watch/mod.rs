@@ -183,6 +183,10 @@ pub struct Document {
     /// The last fetch's failure, when it had one. `value` stays the
     /// last good read — an error never erases it.
     pub error: Option<String>,
+    /// At least one fetch has succeeded. A key queued for its first fetch
+    /// is published as a null placeholder with this still `false`, which
+    /// is otherwise indistinguishable from a read of a missing document.
+    pub read: bool,
 }
 
 /// Tuning for a [`Watcher`]. [`Default`] follows the core's own 250 ms →
@@ -193,6 +197,8 @@ pub struct WatchParams {
     pub subscribe: SubscribeParams,
     /// Document names to watch on this core and every added machine.
     pub documents: Vec<String>,
+    /// Document names to watch on this core only (`machine: None`).
+    pub core_documents: Vec<String>,
     /// Document names or prefixes (a trailing `*`) to *name* in
     /// `events.subscribe`, on top of `subscribe.docs`. Empty by default,
     /// and hc-tui keeps it empty: the core narrows a subscription that
@@ -239,6 +245,7 @@ impl Default for WatchParams {
         WatchParams {
             subscribe: SubscribeParams::default(),
             documents: vec!["herdr-app".into(), "hc-tui".into()],
+            core_documents: Vec::new(),
             doc_patterns: Vec::new(),
             reconnect_initial: Duration::from_millis(250),
             reconnect_max: Duration::from_secs(30),

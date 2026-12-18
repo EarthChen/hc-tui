@@ -26,6 +26,39 @@ and failed lookups that do not confirm absence are kept. A confirmed write is
 retained over older watcher publications and fenced to the core ID.
 Shared focus follows subsequent document publications without echo writes.
 
+**External focus requests (hc-tui only).** A program in the session can move
+focus by writing a `schema: 1` request with a new, non-empty string `id` to the
+connected core's `hc-tui-focus` document (`doc.set`). `hc-tui` watches that
+document on the connected core only (`machine: None`), never writes it, and
+does nothing until a request with a new `id` arrives:
+
+```json
+{
+  "schema": 1,
+  "id": "req-1",
+  "target": { "machine": "host-a", "terminal": "t7" }
+}
+```
+
+- **Targets**, exactly one kind per request:
+  - `{"terminal": "t7"}`, `{"terminal": "host-a/t7"}`, or
+    `{"machine": "host-a", "terminal": "t7"}`.
+  - `{"space": "acme-shop", "tab": "tests"}`: `tab` is optional, needs a
+    `space`, and `machine` may pick the machine.
+  - `{"index": 3}`: 1-based, in rendered sidebar agent order. An `index` with a
+    `machine` is rejected.
+  - A top-level `machine` is also read for `terminal` and `space`; the one
+    inside `target` wins. A `machine` that contradicts a full address
+    (`"machine": "host-b"` with `"host-a/t7"`) rejects the request.
+- **Viewers:** every `hc-tui` connected to that core follows, silently.
+- **Dropped, never deferred:** a request whose target is not in the view when it
+  arrives, and any request that arrives while the keyboard is locked, outside
+  Normal mode, during an armed prefix chord, or while a dialog, overlay, popup,
+  peek or menu is open. Its `id` still counts as seen, so it never replays.
+- **Startup and reconnects:** a request already stored when `hc-tui` starts, or
+  when it switches to a different core, becomes the baseline and is not applied.
+  The last applied `id` survives reconnects to the same core.
+
 Creating a tab or split uses `terminal.run`, with `herdr.space`, `herdr.tab`
 and `herdr.seen=0` labels. Opaque label identities for cwd-only groups are
 agreed by CAS before promotion. Concurrent clients reuse that agreement;
