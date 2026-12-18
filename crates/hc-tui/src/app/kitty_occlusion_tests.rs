@@ -20,10 +20,11 @@ fn big_vt() -> hc_vt::Vt {
 }
 
 fn big_app(configure: impl FnOnce(&mut ClientShellConfig)) -> App {
-    let (app, _) = routing_app_with(&["t1"], &big_vt, |shell| {
+    let (mut app, _) = routing_app_with(&["t1"], &big_vt, |shell| {
         shell.kitty_graphics = true;
         configure(shell);
     });
+    app.host_kitty_graphics = Some(true);
     app
 }
 
