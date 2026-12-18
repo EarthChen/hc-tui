@@ -640,6 +640,89 @@ p {
   border-top: 1px solid var(--border);
 }
 
+/* Quick Preview terminal showcase card */
+.preview-board {
+  background: var(--code-bg);
+  border: 1px solid var(--border-strong);
+  border-top: 2px solid var(--accent);
+  border-radius: var(--radius);
+  padding: 0.9rem;
+  display: grid;
+  gap: 0.75rem;
+  align-content: start;
+  font-family: var(--font-mono);
+}
+
+.preview-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.76rem;
+  color: var(--text-dim);
+  padding-bottom: 0.45rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.preview-pill {
+  padding: 0.08rem 0.42rem;
+  background: var(--accent);
+  color: var(--accent-fg);
+  font-weight: 700;
+  border-radius: var(--radius);
+  white-space: nowrap;
+}
+
+.preview-modes {
+  display: grid;
+  gap: 0.55rem;
+}
+
+.preview-item {
+  padding: 0.55rem 0.65rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  display: grid;
+  gap: 0.25rem;
+}
+
+.preview-item-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.78rem;
+  color: var(--text);
+  font-weight: 600;
+}
+
+.preview-item-meta {
+  font-size: 0.72rem;
+  color: var(--text-dim);
+  font-weight: 400;
+}
+
+.preview-item-body {
+  font-size: 0.76rem;
+  color: var(--text-muted);
+  line-height: 1.45;
+}
+
+.preview-wave {
+  letter-spacing: 0.04em;
+  color: var(--accent);
+}
+
+.preview-wave-rem {
+  color: var(--text-dim);
+}
+
+.preview-play {
+  color: var(--state-idle);
+  font-weight: 600;
+}
+
 /* Media + copy feature rows */
 .feature-row {
   display: grid;

@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="google-site-verification" content="VMh0BKvKyFv7e93j7x_5_znAgOtc02duDVnZamyynHg">
   <title>hc-tui — Unofficial Terminal UI for Claude Code, Codex &amp; Coding Agents on herdr-core (hc)</title>
-  <meta name="description" content="An unofficial terminal UI for herdr-core (hc) and coding agents like Claude Code, Codex, Gemini, Cursor, Devin, and OpenCode: sidebar status from hc, tabs, splits, OSC 52, floats, and SSH.">
+  <meta name="description" content="An unofficial terminal UI for herdr-core (hc) and coding agents like Claude Code, Codex, Gemini, Cursor, Devin, and OpenCode: sidebar status, clickable code/image/audio Quick Preview, inline Kitty graphics, Git worktrees, floats, and SSH.">
   <meta name="color-scheme" content="dark light">
   <meta name="theme-color" content="#181825" media="(prefers-color-scheme: dark)">
   <meta name="theme-color" content="#eff1f5" media="(prefers-color-scheme: light)">
@@ -13,14 +13,14 @@
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://followcat.github.io/hc-tui/">
   <meta property="og:title" content="hc-tui — Unofficial Terminal UI for Claude Code, Codex &amp; Coding Agents on herdr-core (hc)">
-  <meta property="og:description" content="An unofficial terminal UI for herdr-core (hc) built for coding agents like Claude Code, Codex, Gemini, Cursor, Devin, and OpenCode. Manage spaces, hc status, splits, floats, and SSH.">
+  <meta property="og:description" content="An unofficial terminal UI for herdr-core (hc) built for coding agents: sidebar status, clickable code/image/audio Quick Preview, inline Kitty graphics, Git worktrees, splits, floats, and SSH.">
   <meta property="og:image" content="https://followcat.github.io/hc-tui/images/hc-tui.png">
   <meta property="og:image:width" content="1600">
   <meta property="og:image:height" content="900">
   <meta property="og:image:alt" content="hc-tui showing a sidebar of spaces and agents alongside three terminal panes">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="hc-tui — Unofficial Terminal UI for Claude Code, Codex &amp; Coding Agents on herdr-core (hc)">
-  <meta name="twitter:description" content="An unofficial terminal UI for herdr-core (hc) for coding agents like Claude Code, Codex, Gemini, Cursor, Devin, and OpenCode — sidebar status, splits, and SSH.">
+  <meta name="twitter:description" content="An unofficial terminal UI for herdr-core (hc) for coding agents — sidebar status, clickable code/image/audio Quick Preview, inline Kitty graphics, Git worktrees, and SSH.">
   <meta name="twitter:image" content="https://followcat.github.io/hc-tui/images/hc-tui.png">
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23181825'/%3E%3Crect x='1' y='1' width='30' height='30' fill='none' stroke='%2345475a' stroke-width='2'/%3E%3Crect x='4' y='6' width='4' height='4' fill='%23f9e2af'/%3E%3Crect x='4' y='13' width='4' height='4' fill='%23f38ba8'/%3E%3Crect x='4' y='20' width='4' height='4' fill='none' stroke='%23a6e3a1' stroke-width='1.5'/%3E%3Crect x='11' y='4' width='9' height='3' fill='%2389b4fa'/%3E%3Crect x='11' y='9' width='17' height='19' fill='%231e1e2e' stroke='%2389b4fa' stroke-width='1.5'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="style.css">
@@ -129,8 +129,9 @@
                   and Muse. Any other program emitting OSC 7501 appears too.
                 </li>
                 <li>Machines added with <code>hc machine add</code> appear grouped in the same sidebar.</li>
-                <li>Default agent sort orders by priority; set <code>agent_panel_sort = "spaces"</code> for space order.</li>
-                <li>Sidebar width, split, sort toggle, and collapses persist per endpoint.</li>
+                <li>Shows each workspace's Git branch, upstream ahead/behind counts (<code>↑N ↓M</code>), and groups linked Git worktrees under their main checkout — even on official <code>hc</code>.</li>
+                <li>Opt in to <code>[ui] workspace_tab_rows = true</code> <em>(hc-tui only)</em> to list each workspace's tabs and multi-agent rows directly beneath it in the expanded sidebar with click-to-focus.</li>
+                <li>Default agent sort orders by priority; set <code>agent_panel_sort = "spaces"</code> for space order. Sidebar width, split, sort toggle, and collapses persist per endpoint.</li>
               </ul>
             </div>
 
@@ -175,6 +176,99 @@
             </div>
           </article>
 
+          <!-- 1b. Clickable file links & Quick Preview (hc-tui only) -->
+          <article class="feature-panel">
+            <div class="feature-copy">
+              <h3 class="feature-title"><span class="sq sq--accent" aria-hidden="true"></span><span>Clickable file links &amp; built-in Quick Preview</span></h3>
+              <p>
+                Hold <kbd>Ctrl</kbd> (or <kbd>Super</kbd>) over any OSC 8 <code>file://</code> link or plain-text path
+                printed by an agent — including <code>path/file.rs:42-60</code>, <code>#L10-L25</code>,
+                <code>sandbox:/...</code>, bare filenames, and soft-wrapped lines — to preview a bottom-row target hint,
+                and <kbd>Ctrl+Click</kbd> to open the built-in <strong>Quick Preview</strong> modal directly inside your
+                terminal <em>(hc-tui only)</em>.
+              </p>
+              <ul class="feature-meta-list">
+                <li><strong>Code &amp; text:</strong> async cross-machine read via <code>file.read</code> / <code>machine.exec</code>, target line highlighting, <kbd>/</kbd> search (<kbd>n</kbd>/<kbd>N</kbd>), <kbd>c</kbd> OSC 52 path copy, <kbd>e</kbd> ephemeral <code>$EDITOR</code> popup on the target machine, and <kbd>o</kbd> custom <code>[ui] file_link_opener</code>.</li>
+                <li><strong>Images:</strong> <code>.png</code>, <code>.jpg</code>, <code>.gif</code>, <code>.webp</code>, and <code>.bmp</code> across local and remote hosts — full-resolution Kitty graphics when enabled, 24-bit TrueColor half-block fallback otherwise.</li>
+                <li><strong>Audio:</strong> <code>.mp3</code>, <code>.wav</code>, <code>.ogg</code>, and <code>.flac</code> decoded in pure Rust (<code>symphonia</code>, zero C deps) with live waveform, clickable seek bar, <kbd>Space</kbd> play/pause, <kbd>←</kbd>/<kbd>→</kbd> seek (±5s / <kbd>Shift</kbd> ±15s), and chunked remote fetch.</li>
+              </ul>
+            </div>
+
+            <div class="preview-board" aria-label="Quick Preview modal modes: code, image, and audio">
+              <div class="preview-bar">
+                <span>host-a · ~/repo · Quick Preview</span>
+                <span class="preview-pill">esc close</span>
+              </div>
+              <div class="preview-modes">
+                <div class="preview-item">
+                  <div class="preview-item-head">
+                    <span>src/app.rs L42-60</span>
+                    <span class="preview-item-meta">/ search · e $EDITOR · c copy</span>
+                  </div>
+                  <div class="preview-item-body">Cross-machine read with gutter, target-range highlight, and zero local file copy.</div>
+                </div>
+                <div class="preview-item">
+                  <div class="preview-item-head">
+                    <span>diagram.png</span>
+                    <span class="preview-item-meta">PNG · 1280 × 720 · 184 KiB</span>
+                  </div>
+                  <div class="preview-item-body">Full-res Kitty graphics or 24-bit TrueColor half-block (<code>▀</code>) fallback.</div>
+                </div>
+                <div class="preview-item">
+                  <div class="preview-item-head">
+                    <span>cue.mp3</span>
+                    <span class="preview-item-meta">MP3 · 44.1 kHz · Stereo · 01:42</span>
+                  </div>
+                  <div class="preview-item-body">
+                    <span class="preview-wave">▁▃▆█▇▅▂▅▇█</span><span class="preview-wave-rem">▄▂▃▆▅▃▂▁</span> ·
+                    <span class="preview-play">▶ Playing</span> 00:24 / 01:42
+                  </div>
+                </div>
+              </div>
+              <div class="state-foot">Ctrl+Click local or remote · no external viewer needed</div>
+            </div>
+          </article>
+
+          <!-- 1c. Inline Kitty graphics + Git Worktrees & Machines popup -->
+          <div class="cards-2">
+            <article class="card">
+              <h3><span class="sq sq--accent" aria-hidden="true"></span><span>Inline Kitty graphics in panes</span></h3>
+              <p>
+                Enable <code>[terminal] kitty_graphics = true</code> to display <code>kitten icat</code> and
+                agent-generated pictures right inside tiled panes — locally or from remote machines — on Kitty-compatible
+                host terminals such as Ghostty and kitty.
+              </p>
+              <dl class="mini-kv">
+                <div>
+                  <dt>Fast uploads &amp; 64 MiB LRU cache</dt>
+                  <dd>Large RGB/RGBA frames zlib-compress automatically (<code>o=z</code>), deduplicate by SHA-256 content digest, and cache up to 16 off-screen images so scrolling back never retransmits pixels.</dd>
+                </div>
+                <div>
+                  <dt>Smooth trackpad scrolling</dt>
+                  <dd>Linear-time synchronized output (<code>?2026</code>) and bounded mouse/wheel batching keep two-finger scrolling crisp even with large inline images.</dd>
+                </div>
+              </dl>
+            </article>
+
+            <article class="card">
+              <h3><span class="sq sq--done" aria-hidden="true"></span><span>Git worktrees &amp; Machines popup</span></h3>
+              <p>
+                Run parallel agents in isolated checkouts and manage remote machines without leaving the keyboard — on
+                both official <code>hc</code> and the fork.
+              </p>
+              <dl class="mini-kv">
+                <div>
+                  <dt>New, Open &amp; Safe Delete worktrees</dt>
+                  <dd>Linked worktrees nest under their main repo with branch + <code>↑N ↓M</code> counts; delete checks dirty files and unpushed submodules and closes panes before <code>git worktree remove</code>.</dd>
+                </div>
+                <div>
+                  <dt>Machines popup (<kbd>Ctrl+B</kbd> <kbd>m</kbd>, <em>hc-tui only</em>)</dt>
+                  <dd>Lists live machine states (<code>! needs login</code>, <code>· unreachable</code>), opens a full-width <code>hc machine login</code> popup (great for Tailscale SSH check mode), and spawns a new workspace with <kbd>n</kbd>.</dd>
+                </div>
+              </dl>
+            </article>
+          </div>
+
           <!-- 2. Tabs, splits and zoom -->
           <article class="feature-row">
             <div class="feature-copy">
@@ -203,7 +297,8 @@
               <h3 class="feature-title"><span class="sq sq--accent" aria-hidden="true"></span><span>Mouse selection with OSC 52</span></h3>
               <p>
                 Drag with the mouse in any pane or floating popup to select text; letting go copies it straight to your
-                clipboard over OSC 52 (your outer terminal needs OSC 52 enabled).
+                clipboard over OSC 52 (your outer terminal needs OSC 52 enabled). Hold <kbd>Shift</kbd> while dragging to
+                select locally even inside mouse-reporting TUIs like vim, tmux, or coding agents.
               </p>
               <p>
                 Prefer the keyboard? <kbd>Ctrl+B</kbd> <kbd>[</kbd> opens vi-style
@@ -282,8 +377,8 @@
               </p>
               <p>
                 Persistent floats draw a dimmed backdrop, one-cell gutter, drop shadow, and accent frame; set
-                <code>persistent = false</code> when you want a one-shot popup instead. The same 0.1.22 popup
-                chrome carries settings, key help, menus, and agent Peek. See
+                <code>persistent = false</code> when you want a one-shot popup instead. The same layered popup chrome
+                carries settings, key help, menus, Quick Preview, worktrees, and agent Peek. See
                 <a href="https://github.com/followcat/hc-tui/blob/main/docs/keys.md#floating-terminal">docs/keys.md</a>
                 for the config snippet.
               </p>
@@ -291,7 +386,7 @@
             <figure class="shot">
               <img src="images/popup.png" width="1600" height="900" loading="lazy" alt="A persistent floating shell popup in hc-tui with a dimmed backdrop, gutter, rounded border, and shadow">
               <img src="images/alt-f.gif" width="1120" height="630" loading="lazy" alt="Animation of opening and hiding a persistent floating shell with Alt+F">
-              <figcaption>The 0.1.22 popup chrome, and the same floating shell opened with Alt+F.</figcaption>
+              <figcaption>Layered popup chrome, and the same floating shell opened with Alt+F.</figcaption>
             </figure>
           </article>
 
@@ -339,7 +434,7 @@
                 </div>
                 <div>
                   <dt>Session file check (<code>file.read</code>)</dt>
-                  <dd>For Claude Code, reads only <code>pid</code> and <code>status = "shell"</code> from <code>~/.claude/sessions/&lt;pid&gt;.json</code> to confirm running background tasks.</dd>
+                  <dd>For Claude Code, reads only <code>pid</code> and <code>status = "shell"</code> from <code>~/.claude/sessions/&lt;pid&gt;.json</code> to confirm running background tasks, retrying failed remote home lookups every 30 s after network outages.</dd>
                 </div>
               </dl>
             </article>
@@ -398,14 +493,14 @@
                 <div class="cmd-box cmd-box--multi">
                   <div class="cmd-scroll">
                     <pre><code>curl -fsSL https://followcat.github.io/hc-tui/install.sh \
-  | HC_TUI_VERSION=v0.1.22 sh</code></pre>
+  | HC_TUI_VERSION=v0.1.45 sh</code></pre>
                   </div>
-                  <button class="copy-btn" type="button" hidden data-copy="curl -fsSL https://followcat.github.io/hc-tui/install.sh | HC_TUI_VERSION=v0.1.22 sh" aria-label="Copy version-pinned install command">copy</button>
+                  <button class="copy-btn" type="button" hidden data-copy="curl -fsSL https://followcat.github.io/hc-tui/install.sh | HC_TUI_VERSION=v0.1.45 sh" aria-label="Copy version-pinned install command">copy</button>
                 </div>
                 <dl class="env-list">
                   <div>
                     <dt><code>HC_TUI_VERSION</code></dt>
-                    <dd>Pin a release tag (<code>v0.1.22</code> or <code>0.1.22</code>); latest by default.</dd>
+                    <dd>Pin a release tag (<code>v0.1.45</code> or <code>0.1.45</code>); latest by default.</dd>
                   </div>
                   <div>
                     <dt><code>HC_TUI_INSTALL_DIR</code></dt>
@@ -480,12 +575,12 @@
                   <tr>
                     <td>macOS arm64</td>
                     <td><code>aarch64-apple-darwin</code></td>
-                    <td>Passes CI; not yet tested on a real Mac</td>
+                    <td>Passes CI; tried live on Apple Silicon with official <code>hc</code></td>
                   </tr>
                   <tr>
                     <td>macOS Intel</td>
                     <td><code>x86_64-apple-darwin</code></td>
-                    <td>Passes CI; not yet tested on a real Mac</td>
+                    <td>Passes CI (not yet tried on Intel Mac hardware)</td>
                   </tr>
                 </tbody>
               </table>
@@ -511,9 +606,10 @@
             <div class="cmd-scroll">
               <pre><code>hc-tui                                  # default local session
 hc-tui --session work
-hc-tui --remote host-a --session work   # attach over SSH</code></pre>
+hc-tui --remote host-a --session work   # attach over SSH
+hc-tui --skill                          # print the coding-agent manual</code></pre>
             </div>
-            <button class="copy-btn" type="button" hidden data-copy="hc-tui&#10;hc-tui --session work&#10;hc-tui --remote host-a --session work" aria-label="Copy startup commands">copy</button>
+            <button class="copy-btn" type="button" hidden data-copy="hc-tui&#10;hc-tui --session work&#10;hc-tui --remote host-a --session work&#10;hc-tui --skill" aria-label="Copy startup commands">copy</button>
           </div>
 
           <div class="keys-layout">
@@ -557,6 +653,10 @@ hc-tui --remote host-a --session work   # attach over SSH</code></pre>
                       <td>Copy mode (vi scrollback &amp; yank)</td>
                     </tr>
                     <tr>
+                      <td class="key-cell"><kbd>Ctrl+B</kbd> <kbd>m</kbd></td>
+                      <td>Machines popup (login &amp; new workspace, <em>hc-tui only</em>)</td>
+                    </tr>
+                    <tr>
                       <td class="key-cell"><kbd>Ctrl+B</kbd> <kbd>s</kbd></td>
                       <td>Open Settings</td>
                     </tr>
@@ -575,6 +675,10 @@ hc-tui --remote host-a --session work   # attach over SSH</code></pre>
                     <tr>
                       <td class="key-cell"><kbd>Ctrl+G</kbd></td>
                       <td>Lock / unlock keyboard shortcuts</td>
+                    </tr>
+                    <tr>
+                      <td class="key-cell"><kbd>Ctrl+Click</kbd></td>
+                      <td>Quick Preview file, image, or audio link (<em>hc-tui only</em>)</td>
                     </tr>
                   </tbody>
                 </table>
@@ -657,10 +761,16 @@ hc-tui --remote host-a --session work   # attach over SSH</code></pre>
                 <td>Agents show a status only when they emit OSC 7501 themselves.</td>
               </tr>
               <tr>
-                <td>Git repo/branch &amp; OS hostname</td>
+                <td>Git branch, ahead/behind (<code>↑N ↓M</code>) &amp; worktrees</td>
+                <td><span class="cell-status"><span class="sq sq--done" aria-hidden="true"></span><code>machine.exec</code></span></td>
+                <td><span class="cell-status"><span class="sq sq--done" aria-hidden="true"></span>advertised</span></td>
+                <td>Probed via <code>git</code> on the workspace's machine; New/Open/Delete worktree overlays work on both.</td>
+              </tr>
+              <tr>
+                <td>OS hostname details</td>
                 <td><span class="cell-status"><span class="sq sq--unknown" aria-hidden="true"></span>absent</span></td>
                 <td><span class="cell-status"><span class="sq sq--done" aria-hidden="true"></span>advertised</span></td>
-                <td>Workspace uses cwd folder name; machine uses its <code>hello</code> name.</td>
+                <td>Machine row uses its <code>hello</code> / configured machine name.</td>
               </tr>
               <tr>
                 <td>Completion ordinals (<code>record_activity</code>)</td>
