@@ -158,6 +158,56 @@ fn corner_touching_cover_crops_nothing() {
 }
 
 #[test]
+fn a_new_fully_occluded_image_uploads_nothing_and_allocates_nothing() {
+    let mut host = HostGraphics::default();
+    let w = big_wanted();
+
+    // The very first frame already arrives fully covered: a brand-new
+    // image that draws nothing must not be uploaded or allocated.
+    let mut occlusion = Occlusion::default();
+    occlusion.cover(Rect::new(0, 0, 200, 100));
+    let out = text(host.encode_with_occlusion(std::slice::from_ref(&w), &occlusion, &mut load));
+    assert_eq!(out, "", "hidden new arrivals emit no bytes: {out:?}");
+    assert_eq!(
+        host.counts(),
+        (0, 0, 0),
+        "no asset, no off-screen entry, no binding"
+    );
+
+    // Lifting the cover uploads and places the image normally: the skip
+    // defers the upload instead of dropping the image.
+    let out = text(host.encode_with_occlusion(&[w], &Occlusion::default(), &mut load));
+    assert!(out.contains("a=t,"), "uploaded once visible: {out:?}");
+    assert!(out.contains("a=p,i=10000,p=1,"), "placed: {out:?}");
+}
+
+#[test]
+fn an_image_occluded_after_being_visible_keeps_its_offscreen_cache() {
+    let mut host = HostGraphics::default();
+    let w = big_wanted();
+    host.encode_with_occlusion(std::slice::from_ref(&w), &Occlusion::default(), &mut load);
+
+    // Slid fully under a cover: the placement goes, pixels stay cached.
+    let mut occlusion = Occlusion::default();
+    occlusion.cover(Rect::new(0, 0, 200, 100));
+    let out = text(host.encode_with_occlusion(std::slice::from_ref(&w), &occlusion, &mut load));
+    assert!(
+        out.contains("a=d,d=i,i=10000,p=1,"),
+        "placement deleted: {out:?}"
+    );
+    assert!(!out.contains("d=I"), "pixels retained: {out:?}");
+    assert!(!out.contains("a=t,"), "no redundant upload: {out:?}");
+
+    // Uncovering reuses the cached upload: occlusion must never cost a
+    // re-upload for an image already resident on the host.
+    let out = text(host.encode_with_occlusion(&[w], &Occlusion::default(), &mut load));
+    // Placement ids count up monotonically per asset: the re-placement
+    // gets p=2, but the image id is unchanged and nothing re-uploads.
+    assert!(out.contains("a=p,i=10000,"), "re-placed: {out:?}");
+    assert!(!out.contains("a=t,"), "cache reused: {out:?}");
+}
+
+#[test]
 fn overlapping_cover_rects_produce_clean_pieces() {
     let mut host = HostGraphics::default();
     let w = big_wanted();

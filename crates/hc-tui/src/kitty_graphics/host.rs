@@ -2,7 +2,7 @@
 //! Host-side kitty graphics state: uploads, placements, bounded off-screen
 //! LRU retention, and 256-bit content-addressed pixel deduplication.
 
-use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 
 use hc_vt::{KittyFormat, KittyImageInfo};
 
@@ -118,6 +118,16 @@ impl HostGraphics {
             .collect();
         let pieces = occlusion.frame_pieces(&cells);
 
+        // Sources whose placements are all fully occluded this frame.
+        // They keep their host cache entries but defer uploads: there is
+        // nothing to draw, so new pixels are not worth the transmission.
+        let mut shown: HashSet<ImageKey> = HashSet::new();
+        for ((wanted, _), piece_list) in visible.iter().zip(pieces.iter()) {
+            if !piece_list.is_empty() {
+                shown.insert(image_key(wanted));
+            }
+        }
+
         // Phase 2: resolve every distinct wanted source to a host asset.
         let mut resolved: BTreeMap<ImageKey, u32> = BTreeMap::new();
         for (wanted, _) in &visible {
@@ -126,7 +136,10 @@ impl HostGraphics {
                 continue;
             }
             let forbidden = equal_z_overlap_hosts(&key, &visible, &resolved);
-            if let Some(host_id) = self.resolve_source(&key, wanted, &forbidden, &mut load, out) {
+            let hidden = !shown.contains(&key);
+            if let Some(host_id) =
+                self.resolve_source(&key, wanted, &forbidden, hidden, &mut load, out)
+            {
                 resolved.insert(key, host_id);
             }
         }
@@ -241,11 +254,15 @@ impl HostGraphics {
         (self.assets.len(), self.offscreen.len(), self.sources.len())
     }
 
+    /// `hidden` marks a source whose placements are all fully occluded:
+    /// existing cache entries still resolve (keeping their off-screen
+    /// semantics), but pixels absent from the host are not uploaded yet.
     fn resolve_source<L>(
         &mut self,
         key: &ImageKey,
         wanted: &Wanted,
         forbidden: &[u32],
+        hidden: bool,
         load: &mut L,
         out: &mut Vec<u8>,
     ) -> Option<u32>
@@ -271,6 +288,11 @@ impl HostGraphics {
             if let Some(host_id) = self.find_content_asset(&content, forbidden) {
                 self.offscreen.retain(|&id| id != host_id);
                 resolved = Some(host_id);
+                return;
+            }
+            if hidden {
+                // New pixels for a fully occluded image: defer the upload
+                // until occlusion lifts instead of paying for invisible bytes.
                 return;
             }
             let host_id = self.alloc_image_id();
