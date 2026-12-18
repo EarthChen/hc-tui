@@ -22,18 +22,18 @@ use crate::popup_size::{PopupSize, resolve_popup_geometry};
 /// Launches `$VISUAL` / `$EDITOR` (or a terminal fallback) on the target
 /// machine at `$2` (optional 1-based line) for file `$1`, expanding `~`/`$HOME`
 /// and `$PWD`/relative paths relative to `$3` (`cwd`) without shell interpolation.
-const EDITOR_SCRIPT: &str = r#"file="$1"; line="$2"; cwd="$3"
+pub(super) const EDITOR_SCRIPT: &str = r#"file="$1"; line="$2"; cwd="$3"
 case "$file" in
-  "~") file="$HOME" ;;
-  "~/"*) file="$HOME/${file#~/}" ;;
-  '$HOME') file="$HOME" ;;
-  '$HOME/'*) file="$HOME/${file#\$HOME/}" ;;
-  '$PWD') file="$cwd" ;;
-  '$PWD/'*) file="$cwd/${file#\$PWD/}" ;;
+  "~") [ -n "$HOME" ] && file="$HOME" ;;
+  "~/"*) [ -n "$HOME" ] && file="${HOME%/}${file#?}" ;;
+  '$HOME') [ -n "$HOME" ] && file="$HOME" ;;
+  '$HOME/'*) [ -n "$HOME" ] && file="${HOME%/}/${file#\$HOME/}" ;;
+  '$PWD') [ -n "$cwd" ] && file="$cwd" ;;
+  '$PWD/'*) [ -n "$cwd" ] && file="${cwd%/}/${file#\$PWD/}" ;;
 esac
 case "$file" in
-  /*) ;;
-  *) [ -n "$cwd" ] && file="$cwd/$file" ;;
+  /*|'~'|'~/'*|'$HOME'|'$HOME/'*) ;;
+  *) [ -n "$cwd" ] && file="${cwd%/}/$file" ;;
 esac
 ed="${VISUAL:-${EDITOR:-}}"
 if [ -z "$ed" ]; then

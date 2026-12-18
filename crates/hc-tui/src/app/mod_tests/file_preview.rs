@@ -723,3 +723,124 @@ async fn ctrl_click_remote_jpeg_uses_machine_exec_and_halfblock_fallback() {
     let expected = crate::selection::osc52_sequence(b"/srv/img/card.jpg");
     assert!(osc52.contains(&expected), "{osc52:?}");
 }
+
+#[cfg(unix)]
+#[test]
+fn remote_shell_scripts_expand_tilde_without_doubling_home() {
+    use std::process::Command;
+
+    use crate::app::file_preview_actions::EDITOR_SCRIPT;
+    use crate::app::file_preview_audio::EXEC_AUDIO_CHUNK_SCRIPT;
+    use crate::app::file_preview_fallback::EXEC_READ_SCRIPT;
+    use crate::app::file_preview_image::EXEC_IMAGE_SCRIPT;
+
+    let home = crate::test_support::TestDir::new("hctui-tilde-home");
+    let cwd = crate::test_support::TestDir::new("hctui-tilde-cwd");
+    let shots = home.join(".shots");
+    std::fs::create_dir_all(&shots).unwrap();
+
+    let img_path = shots.join("shot [1].png");
+    let img_bytes = b"\x89PNG\r\n\x1a\npayload";
+    std::fs::write(&img_path, img_bytes).unwrap();
+
+    let aud_path = shots.join("cue.wav");
+    let aud_bytes = b"RIFFdemoWAVE";
+    std::fs::write(&aud_path, aud_bytes).unwrap();
+
+    let txt_path = shots.join("note.txt");
+    let txt_bytes = b"hello tilde\n";
+    std::fs::write(&txt_path, txt_bytes).unwrap();
+
+    let cwd_file = cwd.join("local.png");
+    std::fs::write(&cwd_file, b"cwdpng").unwrap();
+
+    let home_str = home.path().to_str().unwrap();
+    let cwd_str = cwd.path().to_str().unwrap();
+
+    // 1. Remote image reader with `~/...`, `$HOME/...`, and `$PWD/...`
+    for (raw, expected_path, expected_body) in [
+        (
+            "~/.shots/shot [1].png",
+            img_path.to_str().unwrap(),
+            &img_bytes[..],
+        ),
+        (
+            "$HOME/.shots/shot [1].png",
+            img_path.to_str().unwrap(),
+            &img_bytes[..],
+        ),
+        ("$PWD/local.png", cwd_file.to_str().unwrap(), b"cwdpng"),
+    ] {
+        let out = Command::new("sh")
+            .args(["-c", EXEC_IMAGE_SCRIPT, "sh", raw, cwd_str, "1048576"])
+            .env("HOME", home_str)
+            .output()
+            .expect("run EXEC_IMAGE_SCRIPT");
+        assert!(out.status.success(), "{out:?}");
+        let expected_hdr = format!("OK\t{}\t{expected_path}\n", expected_body.len());
+        let mut expected = expected_hdr.into_bytes();
+        expected.extend_from_slice(expected_body);
+        assert_eq!(out.stdout, expected, "raw={raw}");
+    }
+
+    // 2. Remote chunked audio reader with `~/...`
+    let aud_out = Command::new("sh")
+        .args([
+            "-c",
+            EXEC_AUDIO_CHUNK_SCRIPT,
+            "sh",
+            "~/.shots/cue.wav",
+            cwd_str,
+            "1048576",
+            "0",
+            "16",
+        ])
+        .env("HOME", home_str)
+        .output()
+        .expect("run EXEC_AUDIO_CHUNK_SCRIPT");
+    assert!(aud_out.status.success(), "{aud_out:?}");
+    let mut expected_aud =
+        format!("OK\t{}\t{}\n", aud_bytes.len(), aud_path.display()).into_bytes();
+    expected_aud.extend_from_slice(aud_bytes);
+    assert_eq!(aud_out.stdout, expected_aud);
+
+    // 3. Remote text fallback reader with `~/...`
+    let txt_out = Command::new("sh")
+        .args([
+            "-c",
+            EXEC_READ_SCRIPT,
+            "sh",
+            "~/.shots/note.txt",
+            cwd_str,
+            "1048576",
+        ])
+        .env("HOME", home_str)
+        .output()
+        .expect("run EXEC_READ_SCRIPT");
+    assert!(txt_out.status.success(), "{txt_out:?}");
+    let mut expected_txt =
+        format!("OK\t{}\t{}\n", txt_bytes.len(), txt_path.display()).into_bytes();
+    expected_txt.extend_from_slice(txt_bytes);
+    assert_eq!(txt_out.stdout, expected_txt);
+
+    // 4. Ephemeral `$EDITOR` popup script with `~/...` (and trailing slash in HOME)
+    let ed_out = Command::new("sh")
+        .args([
+            "-c",
+            EDITOR_SCRIPT,
+            "sh",
+            "~/.shots/note.txt",
+            "42",
+            cwd_str,
+        ])
+        .env("HOME", format!("{home_str}/"))
+        .env("VISUAL", "")
+        .env("EDITOR", "printf %s")
+        .output()
+        .expect("run EDITOR_SCRIPT");
+    assert!(ed_out.status.success(), "{ed_out:?}");
+    assert_eq!(
+        String::from_utf8_lossy(&ed_out.stdout),
+        txt_path.to_str().unwrap()
+    );
+}

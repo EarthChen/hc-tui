@@ -28,18 +28,18 @@ const MAX_DISPLAY_HEIGHT: u32 = 1080;
 const IMAGE_TIMEOUT: Duration = Duration::from_secs(12);
 
 /// POSIX `sh -c` reader for remote images (`$1` path, `$2` cwd, `$3` max bytes).
-const EXEC_IMAGE_SCRIPT: &str = r#"p="$1"; cwd="$2"; cap="$3"
+pub(super) const EXEC_IMAGE_SCRIPT: &str = r#"p="$1"; cwd="$2"; cap="$3"
 case "$p" in
-  "~") p="$HOME" ;;
-  "~/"*) p="$HOME/${p#~/}" ;;
-  '$HOME') p="$HOME" ;;
-  '$HOME/'*) p="$HOME/${p#\$HOME/}" ;;
-  '$PWD') p="$cwd" ;;
-  '$PWD/'*) p="$cwd/${p#\$PWD/}" ;;
+  "~") [ -n "$HOME" ] && p="$HOME" ;;
+  "~/"*) [ -n "$HOME" ] && p="${HOME%/}${p#?}" ;;
+  '$HOME') [ -n "$HOME" ] && p="$HOME" ;;
+  '$HOME/'*) [ -n "$HOME" ] && p="${HOME%/}/${p#\$HOME/}" ;;
+  '$PWD') [ -n "$cwd" ] && p="$cwd" ;;
+  '$PWD/'*) [ -n "$cwd" ] && p="${cwd%/}/${p#\$PWD/}" ;;
 esac
 case "$p" in
-  /*) ;;
-  *) [ -n "$cwd" ] && p="$cwd/$p" ;;
+  /*|'~'|'~/'*|'$HOME'|'$HOME/'*) ;;
+  *) [ -n "$cwd" ] && p="${cwd%/}/$p" ;;
 esac
 if [ ! -e "$p" ]; then printf 'ERR\tnot_found\t%s\n' "$p"; exit 0; fi
 if [ -d "$p" ]; then printf 'ERR\tis_dir\t%s\n' "$p"; exit 0; fi
