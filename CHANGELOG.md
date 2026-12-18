@@ -6,6 +6,12 @@ All notable changes to hc-tui are documented here. The format follows
 
 ## Unreleased
 
+## 0.1.46 — 2026-12-18
+
+### Fixed
+
+- Quick Preview remote image, audio, text-fallback, and `$EDITOR` popup shell scripts no longer double-expand `~/...` paths into `$HOME/~/...` under POSIX `sh`/`bash` (where unquoted `~` inside `${p#~/}` is tilde-expanded by the shell before prefix removal).
+
 ## 0.1.45 — 2026-12-18
 
 ### Added
