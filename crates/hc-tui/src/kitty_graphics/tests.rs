@@ -33,7 +33,7 @@ fn image(id: u32, generation: u64) -> KittyImageInfo {
 }
 
 /// A 4x2 cell placement of a 2x2 image, 10x20 pixel cells.
-fn placement(col: i32, row: i32) -> KittyPlacement {
+pub(super) fn placement(col: i32, row: i32) -> KittyPlacement {
     KittyPlacement {
         image_id: 7,
         placement_id: 0,
@@ -53,7 +53,7 @@ fn placement(col: i32, row: i32) -> KittyPlacement {
     }
 }
 
-fn wanted(pane: &str, generation: u64, placement: KittyPlacement) -> Wanted {
+pub(super) fn wanted(pane: &str, generation: u64, placement: KittyPlacement) -> Wanted {
     Wanted {
         pane: pane.into(),
         area: AREA,
@@ -61,6 +61,7 @@ fn wanted(pane: &str, generation: u64, placement: KittyPlacement) -> Wanted {
         image: image(placement.image_id, generation),
         placement,
         duplicate: 0,
+        overlay_content: false,
     }
 }
 
@@ -71,7 +72,7 @@ const ALT_PIXELS: [u8; 16] = [
     0, 255, 255, 255, 255, 0, 255, 255, 255, 255, 0, 255, 16, 32, 48, 255,
 ];
 
-fn load(w: &Wanted) -> Option<KittyImage> {
+pub(super) fn load(w: &Wanted) -> Option<KittyImage> {
     let data = vec![
         255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 255, 255,
     ];
@@ -88,7 +89,7 @@ fn load_alt(w: &Wanted) -> Option<KittyImage> {
     })
 }
 
-fn text(bytes: Vec<u8>) -> String {
+pub(super) fn text(bytes: Vec<u8>) -> String {
     String::from_utf8(bytes).unwrap()
 }
 

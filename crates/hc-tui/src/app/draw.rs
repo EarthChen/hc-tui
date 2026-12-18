@@ -228,6 +228,7 @@ pub fn draw(app: &mut App, frame: &mut ratatui::Frame, now: Instant) {
     let mut frame_links = crate::hyperlinks::ScreenHyperlinks::default();
     let show_images = app.host_graphics_enabled();
     let mut graphics_frame = Vec::new();
+    let mut occlusion = crate::kitty_graphics::Occlusion::default();
     for info in &pane_infos {
         let Some((content, track, scroll)) = app
             .displayed_pane(&info.id)
@@ -272,6 +273,7 @@ pub fn draw(app: &mut App, frame: &mut ratatui::Frame, now: Instant) {
                 &hit,
                 &app.shell.palette,
                 false,
+                &mut occlusion,
             );
         }
         let stale_copy_projection = !copy_coherent
@@ -284,6 +286,15 @@ pub fn draw(app: &mut App, frame: &mut ratatui::Frame, now: Instant) {
                 .as_ref()
                 .is_some_and(|selection| selection.pane_id == info.id);
         if !stale_copy_projection {
+            if let Some(selection) = app
+                .selection
+                .as_ref()
+                .filter(|selection| selection.is_visible() && selection.pane_id == info.id)
+            {
+                for rect in selection.visible_rects(content, scroll) {
+                    occlusion.cover(rect);
+                }
+            }
             crate::chrome::selection_highlight::render_selection_highlight(
                 app.selection.as_ref(),
                 buf,
@@ -301,6 +312,7 @@ pub fn draw(app: &mut App, frame: &mut ratatui::Frame, now: Instant) {
                 &hit,
                 &app.shell.palette,
                 true,
+                &mut occlusion,
             );
             if app.mode == Mode::Copy
                 && let Some(copy_mode) = app.copy_mode.as_ref()
@@ -310,6 +322,7 @@ pub fn draw(app: &mut App, frame: &mut ratatui::Frame, now: Instant) {
                     copy_mode,
                     &hit,
                     &app.shell.palette,
+                    &mut occlusion,
                 );
             }
         }
@@ -349,7 +362,9 @@ pub fn draw(app: &mut App, frame: &mut ratatui::Frame, now: Instant) {
         now,
         cursor,
         pane_overlay_flatten,
+        &mut occlusion,
     );
+    app.graphics_occlusion = occlusion;
     if app.file_preview.is_some() {
         app.graphics_frame = app.preview_graphics_wanted();
     }

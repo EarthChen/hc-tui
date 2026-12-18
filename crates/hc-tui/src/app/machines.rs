@@ -16,6 +16,7 @@ use crate::operations::{Action, MachineOp};
 use crate::popup_size::PopupSize;
 use crossterm::event::KeyCode;
 use ratatui::buffer::Buffer;
+use ratatui::layout::Rect;
 use ratatui::style::Modifier;
 
 /// The open popup. It stays open under the login terminal, so closing that
@@ -226,12 +227,12 @@ impl App {
     }
 
     /// Draws the open popup over a dimmed backdrop and records its row hit
-    /// areas; true when it painted. It steps aside while its login terminal
-    /// is up.
-    pub(super) fn render_machines(&mut self, buf: &mut Buffer) -> bool {
+    /// areas; returns its outer rect (empty when it did not paint). It steps
+    /// aside while its login terminal is up.
+    pub(super) fn render_machines(&mut self, buf: &mut Buffer) -> Rect {
         self.hit_map.machine_rows.clear();
         let Some(machines) = self.machines.as_ref().filter(|_| self.popup.is_none()) else {
-            return false;
+            return Rect::default();
         };
         for cell in &mut buf.content {
             cell.modifier = Modifier::from_bits_truncate(cell.modifier.bits() & !0xf000);
@@ -246,7 +247,7 @@ impl App {
         self.want_cursor.anchor = None;
         let enter = self.machine_enter_action(&machines.selected);
         let can_new_workspace = self.machine_takes_new_workspace(&machines.selected);
-        self.hit_map.machine_rows = crate::chrome::machines::render(
+        let (rows, area) = crate::chrome::machines::render(
             buf,
             &self.projection.endpoints,
             &machines.selected,
@@ -255,7 +256,8 @@ impl App {
             &self.shell.palette,
             self.shell.popup_shadow,
         );
-        true
+        self.hit_map.machine_rows = rows;
+        area
     }
 
     /// Esc closes, Up/Down (and `k`/`j`) move, Enter activates, every

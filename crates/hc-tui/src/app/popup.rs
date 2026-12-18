@@ -745,7 +745,12 @@ impl App {
 
     /// Draw the peek overlay, then the popup over it. The popup owns the
     /// host cursor while open; a peek never gets one (observe-only).
-    pub(super) fn draw_popups(&mut self, buf: &mut ratatui::buffer::Buffer, now: Instant) {
+    pub(super) fn draw_popups(
+        &mut self,
+        buf: &mut ratatui::buffer::Buffer,
+        now: Instant,
+        occlusion: &mut crate::kitty_graphics::Occlusion,
+    ) {
         use crate::chrome::popup_frame::{
             PopupChrome, PopupGeometry, dim_backdrop, dim_backdrop_in, overlay_bg, paint_frame,
             paint_frame_clipped,
@@ -768,6 +773,7 @@ impl App {
         if let Some(g) = self.peek_geometry() {
             dim_backdrop(buf, &self.shell.palette, backdrop, None);
             dimmed_full = true;
+            crate::chrome::popup_frame::cover_popup(occlusion, g.outer, buf.area, &self.shell);
             let title = self
                 .peek
                 .as_ref()
@@ -846,6 +852,14 @@ impl App {
                 dim_backdrop(buf, &self.shell.palette, backdrop, None);
             }
         }
+        // Popup terminals never draw images, so the frame is a plain
+        // cover — no content scope (`cover_popup_start`) applies.
+        crate::chrome::popup_frame::cover_popup(
+            occlusion,
+            geometry.outer,
+            geometry_area,
+            &self.shell,
+        );
         let border_fg = self.float_border_color(persistent);
         let frame_geom = PopupGeometry {
             outer: geometry.outer,

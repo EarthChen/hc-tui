@@ -104,6 +104,7 @@ pub(super) fn render_remove(
             cancel = rect;
         }
         return Some(WorktreeRender {
+            area: geom.outer,
             cancel,
             ..Default::default()
         });
@@ -159,6 +160,7 @@ pub(super) fn render_remove(
             .add_modifier(Modifier::BOLD),
     );
     Some(WorktreeRender {
+        area: geom.outer,
         primary: *primary,
         cancel: *cancel,
         cursor: None,

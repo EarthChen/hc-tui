@@ -257,6 +257,8 @@ impl ContextMenu {
 
 #[derive(Default)]
 pub(crate) struct ContextMenuRender {
+    /// The painted outer popup rectangle, including the gutter.
+    pub area: Rect,
     pub rows: Vec<(Rect, usize)>,
 }
 
@@ -320,7 +322,10 @@ pub(crate) fn render_context_menu_with_shadow(
         put_text(buffer, row.x, row.y, row.width, item.label, style);
         rows.push((row, index));
     }
-    Some(ContextMenuRender { rows })
+    Some(ContextMenuRender {
+        area: geom.outer,
+        rows,
+    })
 }
 
 #[cfg(test)]

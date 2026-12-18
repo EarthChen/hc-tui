@@ -176,8 +176,8 @@ conflicts retry. An ambiguous creation/write is never automatically replayed.
 
 `[terminal] kitty_graphics = true` shows the images a pane's program draws with the kitty graphics protocol, such as
 `kitten icat` or an agent that renders pictures. The old `[experimental] kitty_graphics` key is an alias; when both
-are set, `[terminal]` wins. The setting is **off by default**, unlike herdr 0.9.5, until images are hidden behind
-popups and floating panes (see [parity](parity.md#known-differences)).
+are set, `[terminal]` wins. The setting is **off by default**, unlike herdr 0.9.5 (see
+[parity](parity.md#known-differences)).
 
 How it works:
 
@@ -213,14 +213,25 @@ How it works:
   without deleting them. A VT already on the alternate screen does not enter it again, which keeps mode 1049 set.
   An erase the program sends itself still clears its images.
 - While a remote machine shows its "not connected" placeholder, its panes' images are hidden.
+- Everything painted over the pane surface occludes the images behind it, as in herdr: popups, peeks and persistent
+  floating panes including their one-cell drop shadow, menus, dialogs, help, settings, the update modal, the file
+  preview, the machines popup, the mobile switcher, notices and notification toasts, the copy feedback card, the
+  mode bar, the link-hover bar, selections, copy-mode search highlights and the copy cursor. The image keeps showing
+  in the cells no overlay touches: each placement is split at cell boundaries into the rectangles left over, and
+  every piece is placed separately with a matching source crop. When cropping one frame would add more than 32 extra
+  pieces, every image the overlays touch is hidden whole for that frame instead, so the host encoder stays cheap;
+  an image no overlay touches is never affected. Cropping and restoring reuse the upload — pixels are never
+  retransmitted for an occlusion change alone. The file preview's own image is not cropped by its own modal, but
+  overlays painted above the modal crop it like any other image.
 
 Limits of this first version:
 
 - **Direct uploads only.** A program that asks the terminal to read a file or shared memory (`t=f`, `t=t`, `t=s`)
   gets an error reply. The client never reads a file a pane program names. Panes of a remote machine show images the
   same way: the picture travels in the pane's output stream and your own terminal draws it.
-- **No occlusion.** Popups, menus and floating panes do not hide images behind them. Images are cropped to their own
-  pane only.
+- **No images inside popups.** A program running in a popup, peek or floating pane terminal never shows images at all:
+  hc-tui composes popup terminals as cells only and collects placements only from the tiled panes. herdr 0.9.5 renders
+  them through its `SurfaceGraphicsTarget::Popup` overlay channel; that is not implemented here.
 - **No Unicode placeholders.** A placement made of placeholder cells stays blank.
 - **No history for a late viewer.** The core keeps no pixels, so a client that attaches later does not see images
   drawn earlier, and each client shows only what it was attached for. With several viewers every one answers and

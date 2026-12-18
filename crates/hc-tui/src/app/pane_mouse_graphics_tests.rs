@@ -12,11 +12,11 @@ use super::shift_bypass::routing_app_with;
 use super::*;
 
 /// 2x2 RGBA pixels, base64 computed outside the code under test.
-const PIXELS_B64: &str = "/wAA/wD/AP8AAP///////w==";
+pub(super) const PIXELS_B64: &str = "/wAA/wD/AP8AAP///////w==";
 
 /// A test backend that keeps the graphics commands of each frame and owes
 /// the host a clear like the real backend does.
-struct Capture {
+pub(super) struct Capture {
     inner: TestBackend,
     pending_clear: bool,
     graphics: Vec<u8>,
@@ -84,7 +84,7 @@ impl crate::ansi::FrameCursor for Capture {
     }
 }
 
-fn apc(control: &str, payload: &str) -> Vec<u8> {
+pub(super) fn apc(control: &str, payload: &str) -> Vec<u8> {
     format!("\x1b_G{control};{payload}\x1b\\").into_bytes()
 }
 
@@ -106,7 +106,7 @@ fn app(ids: &[&str], graphics: bool) -> App {
 }
 
 /// Draws one frame and returns the graphics commands it carried.
-fn frame(app: &mut App, term: &mut Terminal<Capture>) -> String {
+pub(super) fn frame(app: &mut App, term: &mut Terminal<Capture>) -> String {
     // Each frame is a second after the last, so the scheduler never defers it.
     static SECONDS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let now = Instant::now()
@@ -118,7 +118,7 @@ fn frame(app: &mut App, term: &mut Terminal<Capture>) -> String {
     String::from_utf8(std::mem::take(&mut term.backend_mut().graphics)).unwrap()
 }
 
-fn term() -> Terminal<Capture> {
+pub(super) fn term() -> Terminal<Capture> {
     Terminal::new(Capture::new(80, 24)).unwrap()
 }
 

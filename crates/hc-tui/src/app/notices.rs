@@ -175,9 +175,10 @@ impl App {
     }
 }
 
-/// `true` when a notice or notification card painted — the draw pass
-/// counts it as overlay damage over the pane surfaces.
-pub(super) fn render(app: &mut App, buffer: &mut Buffer, area: Rect, card_offset: u16) -> bool {
+/// Returns the painted notice or notification card rect (empty when none
+/// painted) — the draw pass counts it as overlay damage over the pane
+/// surfaces and crops images behind it.
+pub(super) fn render(app: &mut App, buffer: &mut Buffer, area: Rect, card_offset: u16) -> Rect {
     app.take_control_hit = Rect::default();
     app.notification_hit = Rect::default();
     app.update_toast_hit = Rect::default();
@@ -218,6 +219,7 @@ pub(super) fn render(app: &mut App, buffer: &mut Buffer, area: Rect, card_offset
                 ratatui::style::Modifier::from_bits_truncate(cell.modifier.bits() & !0xf000);
         }
     }
+    let mut painted = Rect::default();
     if let Some((title, body, take_control, update)) = notice {
         let dot = if update { palette.accent } else { palette.red };
         let rect = if mobile {
@@ -248,6 +250,7 @@ pub(super) fn render(app: &mut App, buffer: &mut Buffer, area: Rect, card_offset
         if update {
             app.update_toast_hit = rect;
         }
+        painted = rect;
     } else if let Some(notification) = app.notifications.visible.as_ref() {
         app.notification_hit = if mobile {
             crate::chrome::notice_render::render_mobile_notification_banner(
@@ -267,8 +270,9 @@ pub(super) fn render(app: &mut App, buffer: &mut Buffer, area: Rect, card_offset
                 palette,
             )
         };
+        painted = app.notification_hit;
     }
-    notice.is_some() || app.notifications.visible.is_some()
+    painted
 }
 
 /// Paints the banner for the active machine when it is a remote that is

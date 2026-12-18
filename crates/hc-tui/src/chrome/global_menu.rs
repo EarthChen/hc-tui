@@ -87,6 +87,8 @@ pub(crate) fn items_for_shell(
 
 /// Row hit areas of the open menu, filled while drawing.
 pub(crate) struct GlobalMenuRender {
+    /// The painted outer popup rectangle, including the gutter.
+    pub area: Rect,
     pub rows: Vec<(Rect, usize)>,
 }
 
@@ -181,5 +183,8 @@ pub(crate) fn render(
         }
         rows.push((row, index));
     }
-    Some(GlobalMenuRender { rows })
+    Some(GlobalMenuRender {
+        area: geom.outer,
+        rows,
+    })
 }
