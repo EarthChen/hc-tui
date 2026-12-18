@@ -26,6 +26,51 @@ renderer consumes herdr's status vocabulary, with the exact mapping recorded
 in [parity](parity.md#status-vocabulary). Record names, `source` extensions,
 progress and blocked-kind fields do not add hc-tui-specific badges.
 
+hc-tui only: the `status_message` token. Rows of `[ui.sidebar.agents]`
+(`rows` and `rows_by_agent`) accept `status_message`, the agent's reported
+status message (`msg`), for example `2 shells still running`, or the task
+title while Claude Code works. It comes from the record the row shows, else
+the root record. It is placed and styled like `agent` or `terminal_title`:
+it takes `fg`, `bold`, `dim` and `rules`, it drops out when the agent has no
+message, and a narrow sidebar truncates it with `…` on its line. Rows without
+the token draw as before.
+
+```toml
+[ui.sidebar.agents]
+rows = [["state_icon", "workspace"], ["agent", { token = "status_message", dim = true }]]
+```
+
+The message is program output, so hc-tui reduces it to one line of plain text
+before any row sees it. It keeps the first line with a visible character,
+not all lines joined: the message is a headline, and joining would let later
+lines (a stack trace, a pasted block) pass as part of it. It drops escape
+sequences whole, in both the 7-bit (`ESC [`, `ESC ]`) and the 8-bit C1 forms
+(`U+009B`, `U+009D`, `U+009C`); an OSC sequence that never ends hides the rest
+of its line. It also drops every other control character (C0, ESC, DEL, C1),
+drops invisible zero-width and text-direction characters, and trims the
+result. A line with no visible base character, such as a lone combining
+accent, counts as empty, so the root message shows instead. Accents on
+visible letters stay. Only the first 4 KiB of a message is read, in one
+pass, so a long or hostile message costs a fixed amount of work.
+
+hc-tui only: `[ui] agent_row_status_message = true` (default `false`) is a
+shortcut for that token on the default rows. It makes the second line of the
+agent row `claude-code · 2 shells still running`, the same as writing
+`rows = [["state_icon", "machine", "workspace", "tab"], ["agent",
+"status_message"]]`. How it combines with other settings:
+
+- Custom `[ui.sidebar.agents] rows` or `rows_by_agent` win. The shortcut
+  never edits them and does nothing for the agents they cover: add
+  `status_message` to those rows to show the message. A row set that equals
+  the defaults counts as the defaults. The token shows the message whether
+  or not the shortcut is on.
+- `compact_sidebar` draws one fixed line per agent and ignores
+  `[ui.sidebar.agents]` rows, so the token has no effect there. The shortcut
+  does: the message is the last ` · ` segment of an ordinary row, after the
+  tab and machine, and truncates with the row. Hidden worker rows keep only
+  their name there.
+- An agent with no message keeps today's text.
+
 There is one deliberate exception to "no inferred status": **Waiting**, an
 overlay that stands in for a shown `Idle` — and, for Claude Code, a shown
 `Working` — never a core word, never a core state change, and no agent's

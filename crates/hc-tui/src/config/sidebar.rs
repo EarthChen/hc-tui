@@ -2,6 +2,7 @@
 // hc-tui never writes the user config, so Serialize impls are dropped.
 
 mod rules;
+mod status_message;
 
 pub use rules::SidebarTokenRule;
 pub(crate) use rules::matching_style;
@@ -110,6 +111,8 @@ pub enum AgentSidebarToken {
     Agent,
     TerminalTitle,
     TerminalTitleStripped,
+    /// hc-tui only: the agent's reported status message (`msg`).
+    StatusMessage,
     Custom(String),
     Styled {
         token: Box<AgentSidebarToken>,
@@ -262,6 +265,7 @@ impl<'de> Deserialize<'de> for AgentSidebarToken {
                 ("agent", Self::Agent),
                 ("terminal_title", Self::TerminalTitle),
                 ("terminal_title_stripped", Self::TerminalTitleStripped),
+                ("status_message", Self::StatusMessage),
             ],
         )
         .map_err(serde::de::Error::custom)?;
