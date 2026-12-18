@@ -6,13 +6,15 @@ All notable changes to hc-tui are documented here. The format follows
 
 ## Unreleased
 
+## 0.1.45 — 2026-12-18
+
 ### Added
 
-- hc-tui only: `[ui] workspace_tab_rows = true` lists each workspace's tabs under it in the expanded sidebar, each with its own status icon, and under a tab with two or more agents one row per agent. Clicking a row focuses that tab or agent, on local and remote machines. In the workspace you are in, the grey focus background marks the focused tab or agent row instead of the workspace row.
+- hc-tui only: `[ui] workspace_tab_rows = true` lists each workspace's tabs under it in the expanded sidebar, each with its own status icon, and under a tab with two or more agents one row per agent. Clicking a row focuses that tab or agent, on local and remote machines. In the workspace you are in, the grey focus background marks the focused tab or agent row instead of the workspace row (#143, #152).
 
 ### Fixed
 
-- A Claude Code agent on a remote machine now shows `◌ waiting` even when hc-tui started while that machine was unreachable. A failed home lookup was remembered until restart, so the agent stayed `working`. It is now retried every 30 seconds.
+- A Claude Code agent on a remote machine now shows `◌ waiting` even when hc-tui started while that machine was unreachable. A failed home lookup was remembered until restart, so the agent stayed `working`. It is now retried every 30 seconds (#160).
 
 ## 0.1.44 — 2026-12-17
 
