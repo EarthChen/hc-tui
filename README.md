@@ -52,6 +52,10 @@ shell under the agent's process tree, or, for Claude Code, a `shell` status in i
 retry for remote machines after outages). The check runs through the core (`machine.exec`, `file.read`) and never
 changes the agent's reported status, marks anything seen, or raises a notification.
 
+| Quick Preview (`Ctrl+Click` code, images & audio) | Sidebar tab trees, Git worktrees & Machines (`Ctrl+B m`) |
+|---|---|
+| ![Quick Preview demo showing Ctrl+Click code search, PNG preview, and pure-Rust audio waveform playback](docs/images/quick-preview.gif) | ![Sidebar workspace tab trees, linked Git worktrees, Open Worktree modal, and Machines popup](docs/images/worktrees-tabs.gif) |
+
 | Mouse selection | Settings |
 |---|---|
 | ![Text selected with the mouse in a pane](docs/images/selection.png) | ![The settings overlay with its list of themes](docs/images/settings.png) |
