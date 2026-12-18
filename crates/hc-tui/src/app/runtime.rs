@@ -152,13 +152,14 @@ impl App {
     /// with the composed frame. `host_cleared` is true when the frame
     /// clears the host screen, which drops its images.
     pub(super) fn frame_graphics(&mut self, host_cleared: bool) -> Vec<u8> {
+        let enabled = self.host_graphics_enabled();
         let mut graphics = std::mem::take(&mut self.graphics);
         let mut commands = Vec::new();
         let wanted = std::mem::take(&mut self.graphics_frame);
-        if host_cleared || !self.shell.kitty_graphics {
+        if host_cleared || !enabled {
             graphics.release_all_into(&mut commands);
         }
-        if self.shell.kitty_graphics {
+        if enabled {
             graphics.encode_into(&mut commands, &wanted, |want, visit| {
                 if want.pane == file_preview::PREVIEW_GRAPHICS_PANE {
                     if let Some((info, bytes)) = self.preview_image_pixels(want.image.id)

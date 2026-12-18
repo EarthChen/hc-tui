@@ -226,7 +226,7 @@ pub fn draw(app: &mut App, frame: &mut ratatui::Frame, now: Instant) {
     // pre-marked, so the final marking pass can skip their interiors.
     let mut cached_rects = Vec::with_capacity(pane_infos.len());
     let mut frame_links = crate::hyperlinks::ScreenHyperlinks::default();
-    let show_images = app.shell.kitty_graphics;
+    let show_images = app.host_graphics_enabled();
     let mut graphics_frame = Vec::new();
     for info in &pane_infos {
         let Some((content, track, scroll)) = app

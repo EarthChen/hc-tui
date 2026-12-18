@@ -193,8 +193,13 @@ How it works:
   save and restore. A full clear of the host screen, for example after a resize, frees every uploaded image and
   sends them again, because some hosts keep stored images through a clear. When hc-tui exits, on an error or after a
   panic too, it frees them before it leaves the alternate screen, which does not free them.
-- The host terminal draws the pixels, so it must support kitty graphics (for example Ghostty and kitty). hc-tui does not
-  probe for it. Host image ids start at 10000.
+- The host terminal draws the pixels, so it must support kitty graphics (for example Ghostty and kitty). At startup
+  hc-tui probes for it: an APC `ESC_Gi=31,s=1,v=1,a=q,t=d,f=24;AAAA ESC\` goes out right before the primary device
+  attributes canary of the capability query. A supporting host answers `ESC_Gi=31;OK ESC\` before its DA reply.
+  Only after that positive reply does hc-tui emit any image commands; an unanswered or negative probe keeps every
+  upload and placement off the host. The answer is accepted only inside that probe window, never as an APC arriving
+  later. When `terminal.kitty_graphics` is on and the probe says the host does not support graphics, a one-time
+  notice says so. Host image ids start at 10000.
 - The program's answer to an image command travels to the core as an automatic reply, like any other terminal
   answer, as `AUTOMATIC_INPUT`. When the core or the attach did not negotiate it, the image answer is dropped
   instead of being typed into the program as input; other answers still go out as ordinary input.
