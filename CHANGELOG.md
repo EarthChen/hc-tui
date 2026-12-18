@@ -6,6 +6,8 @@ All notable changes to hc-tui are documented here. The format follows
 
 ## Unreleased
 
+## 0.1.47 — 2026-12-18
+
 ### Added
 
 - Inline kitty images now crop around everything composited over the pane surface instead of painting through it, matching the herdr TUI: popups, peeks and persistent floating panes including their drop shadow, menus, dialogs, help, settings, the update modal, the machines popup, the mobile switcher, notices and notification toasts, the copy feedback card, the mode bar, the link-hover bar, selections, copy-mode search highlights and the copy cursor. Each placement splits at cell boundaries into the rectangles the overlay does not touch and keeps showing there; cropping and restoring never re-upload pixels. When cropping one frame would add more than 32 extra pieces, every image the overlays touch is hidden whole for that frame instead of splitting further. The file preview's own image is not cropped by its own modal, while overlays painted above it crop it like any other image. Images inside popup, peek and floating pane terminals remain unrendered, a documented limitation unchanged by this feature (#147).
